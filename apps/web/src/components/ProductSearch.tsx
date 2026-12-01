@@ -9,6 +9,8 @@ export interface ProdutoBusca {
   barcode: string | null;
   name: string;
   description: string | null;
+  /** Foto do produto (data URI), quando cadastrada. */
+  imageUrl?: string | null;
   unit: string;
   size: string | null;
   measure: number | null;

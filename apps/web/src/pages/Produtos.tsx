@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, Fingerprint, Package, Plus, Ruler, Search, Tags, Trash2, Upload } from 'lucide-react';
+import { BookOpen, Fingerprint, ImagePlus, Package, Plus, Ruler, Search, Tags, Trash2, Upload } from 'lucide-react';
 import { api, ApiError, type Categoria, type Product, type TipoItem, type Warehouse } from '../lib/api';
 import { Badge, brl, Card, Empty, Field, Input, Modal, qty, Select, Spinner, Table, useToast } from '../lib/ui';
 import { useAuth } from '../App';
+import { comprimirImagem } from '../lib/imagem';
 
 export default function Produtos() {
   const [items, setItems] = useState<Product[]>([]);
   const [cats, setCats] = useState<Categoria[]>([]);
   const [depositos, setDepositos] = useState<Warehouse[]>([]);
+  /** Foto no cadastro: undefined = não mexeu; string = foto nova; null = remover. */
+  const [foto, setFoto] = useState<string | null | undefined>(undefined);
+  const [fotoAtual, setFotoAtual] = useState<string | null>(null);
+  const [descricao, setDescricao] = useState('');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<'novo' | 'lote' | 'categorias' | null>(null);
@@ -139,6 +144,29 @@ export default function Produtos() {
     }
   };
 
+  const carregarFotos = async () => {
+    try {
+      const r = await api.post<{ criados: string[]; comFotoNova: string[]; jaTinham: string[] }>('/products/carregar-fotos-equipamentos', {});
+      toast({
+        kind: 'ok',
+        title: r.criados.length + r.comFotoNova.length ? 'Fotos dos equipamentos carregadas' : 'As fotos já estavam carregadas',
+        body: `${r.comFotoNova.length} produto(s) existente(s) receberam foto · ${r.criados.length} equipamento(s) novo(s) criado(s) como sob encomenda, sem preço.`,
+      });
+      void load(search);
+    } catch (err) { toast({ kind: 'err', title: 'Não foi possível carregar as fotos', body: err instanceof ApiError ? err.message : undefined }); }
+  };
+
+  const abrirEdicao = (p: Product | null) => {
+    setEditing(p); setTipoEmbalagem(p?.packType ?? ''); setFoto(undefined); setFotoAtual(null); setDescricao(p?.description ?? ''); setModal('novo');
+    if (p?.temImagem) api.get<{ imageUrl: string | null }>(`/products/${p.id}/imagem`).then((r) => setFotoAtual(r.imageUrl)).catch(() => {});
+  };
+  const escolherFoto = async (arquivo: File | undefined) => {
+    if (!arquivo) return;
+    try { setFoto(await comprimirImagem(arquivo, { maxLargura: 640, qualidade: 0.8 })); }
+    catch { toast({ kind: 'err', title: 'Não foi possível ler essa imagem', body: 'Use um arquivo JPG, PNG ou WebP.' }); }
+  };
+  const fotoMostrada = foto === undefined ? fotoAtual : foto;
+
   const salvar = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -147,6 +175,8 @@ export default function Produtos() {
     f.cashPrice = String(fd.get('cashPrice') ?? '').trim() === '' ? null : Number(fd.get('cashPrice'));
     f.onDemand = fd.get('onDemand') === 'on';
     f.temporary = fd.get('temporary') === 'on';
+    if (foto !== undefined) f.imageUrl = foto;
+    f.description = descricao.trim();
     // Barra × metro: sem tipo, limpa o comprimento também.
     f.packType = String(fd.get('packType') ?? '') || null;
     f.packLength = f.packType && String(fd.get('packLength') ?? '').trim() !== '' ? Number(fd.get('packLength')) : null;
@@ -202,7 +232,7 @@ export default function Produtos() {
             </button>
           )}
           {podeCadastrar && (
-            <button id="btn-novo-produto" onClick={() => { setEditing(null); setTipoEmbalagem(''); setModal('novo'); }} className="btn-primary btn-sm gap-2">
+            <button id="btn-novo-produto" onClick={() => { abrirEdicao(null); }} className="btn-primary btn-sm gap-2">
               <Plus size={16} /> Novo produto
             </button>
           )}
@@ -286,13 +316,14 @@ export default function Produtos() {
               ) },
               { key: 'e', header: '', render: (p) => (
                 <div className="flex flex-wrap gap-1.5">
+                  {p.temImagem && <Badge tone="neutral">com foto</Badge>}
                   {p.temporary && <Badge tone="info">temporário</Badge>}
                   {p.onDemand && <Badge tone="warn">sob encomenda</Badge>}
                   {!p.active && <Badge tone="warn">inativo</Badge>}
                 </div>
               ) },
               ...(podeEditar ? [{ key: 'a', header: '', align: 'right' as const, render: (p: Product) => (
-                <button onClick={() => { setEditing(p); setTipoEmbalagem(p.packType ?? ''); setModal('novo'); }} className="min-h-[36px] text-[14px] underline hover:text-brand" aria-label={`Editar ${p.name}`}>Editar</button>
+                <button onClick={() => { abrirEdicao(p); }} className="min-h-[36px] text-[14px] underline hover:text-brand" aria-label={`Editar ${p.name}`}>Editar</button>
               ) }] : []),
             ]}
           />
@@ -316,6 +347,9 @@ export default function Produtos() {
               <Ruler size={15} /> {aplicandoEmbalagens ? 'Aplicando…' : 'Aplicar barras padrão'}
             </button>
           )}
+            <button onClick={() => void carregarFotos()} className="btn-ghost gap-2" title="Põe a foto nos equipamentos (boilers, coletores, aquecedores, trocadores, bombas) para o /peça da proposta">
+              <ImagePlus size={15} /> Carregar fotos dos equipamentos
+            </button>
             {(
             <button onClick={() => void carregarTabelasFornecedores()} disabled={carregandoTabelas} className="btn-ghost gap-2" title="SOLIS, SYLLENT, INOVA, THOLZ (e SODRAMAR 2015/2016, desatualizada): cria ou atualiza os produtos com preço parcelado e à vista">
               <BookOpen size={15} /> {carregandoTabelas ? 'Carregando…' : 'Carregar tabelas de fornecedores'}
@@ -383,6 +417,27 @@ export default function Produtos() {
             <input type="checkbox" name="onDemand" defaultChecked={editing?.onDemand ?? false} className="h-4 w-4" />
             <span><b>Vendido sob encomenda</b> — entra na proposta mesmo sem saldo em estoque (itens de tabela de fornecedor).</span>
           </label>
+          <div className="flex flex-wrap items-start gap-4 sm:col-span-2">
+            <div className="grid h-[104px] w-[104px] shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-white">
+              {fotoMostrada ? <img src={fotoMostrada} alt="Foto atual do produto" className="h-full w-full object-contain" /> : <span className="px-2 text-center text-[12.5px] text-muted">sem foto</span>}
+            </div>
+            <div className="min-w-[220px] flex-1">
+              <span className="label">Foto do produto</span>
+              <p className="mb-2 text-[13px] text-muted">Aparece ao lado do item quando você digita /peça na proposta e vai junto para a proposta.</p>
+              <div className="flex flex-wrap gap-2">
+                <label className="btn-ghost btn-sm cursor-pointer">
+                  {fotoMostrada ? 'Trocar foto' : 'Escolher foto'}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void escolherFoto(e.target.files?.[0]); e.target.value = ''; }} />
+                </label>
+                {fotoMostrada && <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => setFoto(null)}>Remover foto</button>}
+              </div>
+            </div>
+          </div>
+          <div className="sm:col-span-2">
+            <Field label="Descrição para a proposta" hint="Opcional. Quando preenchida, é este texto que o /peça insere na proposta (no lugar do nome)">
+              <textarea value={descricao} onChange={(e) => setDescricao(e.target.value)} rows={3} maxLength={2000} className="field h-auto py-2.5 text-[14px]" />
+            </Field>
+          </div>
           <label className="flex items-start gap-2 text-[13px] text-ink sm:col-span-2">
             <input type="checkbox" name="temporary" defaultChecked={editing?.temporary ?? false} className="mt-0.5 h-4 w-4" />
             <span><b>Item temporário</b> — está no estoque só de passagem. Não entra na contagem de itens efetivos nem na lista de compra; aparece na contagem de temporários.</span>

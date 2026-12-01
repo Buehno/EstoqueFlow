@@ -83,6 +83,35 @@ async function main() {
   const bulk = await req('POST', '/products/bulk', { items: [{ sku: efetivo.sku, name: 'Nome trocado por importacao' }, { sku: 'NOVO-IMP-1', name: 'Novo por importacao' }] }, gestora.token);
   check('importação de quem não edita: cria o novo, não altera o existente', bulk.status === 200 && bulk.data.criados === 1 && bulk.data.atualizados === 0 && bulk.data.ignorados === 1, bulk.data);
 
+  // ───────────── 2b. foto do produto e /peça ─────────────
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const boiler = (await req('POST', '/products', { name: 'Reservatorio boiler 400 L teste', salePrice: 7600, onDemand: true, imageUrl: PNG, description: 'Reservatório solar tipo boiler Alta Pressão – 400 Litros' }, owner)).data;
+  check('produto aceita foto e descrição no cadastro', boiler.imageUrl === PNG && boiler.description.startsWith('Reservatório'), { img: !!boiler.imageUrl });
+  const naLista = (await req('GET', '/products?active=true&search=boiler', undefined, owner)).data.items.find((p) => p.id === boiler.id);
+  check('lista não carrega a foto, só o indicador', naLista.temImagem === true && naLista.imageUrl === undefined, { tem: naLista.temImagem, img: typeof naLista.imageUrl });
+  check('foto vem em /products/:id/imagem', (await req('GET', `/products/${boiler.id}/imagem`, undefined, gestora.token)).data.imageUrl === PNG);
+  const busca = (await req('GET', '/products/search?q=reservatorio&comSaldo=true&take=8', undefined, gestora.token)).data.items.find((p) => p.id === boiler.id);
+  check('busca do /peça traz o item sob encomenda COM a foto e a descrição', busca?.imageUrl === PNG && busca.description.startsWith('Reservatório'), busca && { img: !!busca.imageUrl });
+  check('foto que não é imagem é recusada', [400, 422].includes((await req('PATCH', `/products/${boiler.id}`, { imageUrl: 'javascript:alert(1)' }, owner)).status));
+  check('quem não edita produto não troca a foto (403)', (await req('PATCH', `/products/${boiler.id}`, { imageUrl: null }, gestora.token)).status === 403);
+  const semFoto = await req('PATCH', `/products/${boiler.id}`, { imageUrl: null }, daniele.token);
+  check('Daniele remove a foto', semFoto.status === 200 && (await req('GET', `/products/${boiler.id}/imagem`, undefined, owner)).data.imageUrl === null, semFoto.status);
+  await req('PATCH', `/products/${boiler.id}`, { imageUrl: PNG }, daniele.token);
+
+  // fotos dos equipamentos enviadas pela loja
+  for (const n of ['SYLLENT PISCINA 1/2 CV', 'SYLLENT PISCINA 1 CV', 'SYLLENT CINZA - 1 CV']) await req('POST', '/products', { name: n }, owner);
+  check('gestora não carrega as fotos (403)', (await req('POST', '/products/carregar-fotos-equipamentos', {}, gestora.token)).status === 403);
+  const cf = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
+  check('carregar fotos: 14 equipamentos novos + foto nas 2 Syllent Piscina existentes', cf.criados.length === 14 && cf.comFotoNova.length === 2 && cf.total === 15, { c: cf.criados?.length, f: cf.comFotoNova });
+  const cf2 = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
+  check('carregar de novo não duplica nem troca foto', cf2.criados.length === 0 && cf2.comFotoNova.length === 0 && cf2.jaTinham.length === 16, { c: cf2.criados?.length, j: cf2.jaTinham?.length });
+  const reserv = (await req('GET', '/products/search?q=reservatorio%20solis&comSaldo=true&take=8', undefined, gestora.token)).data.items;
+  check('/peça "reservatório solis" acha o boiler Solis com foto, sob encomenda', reserv.some((p) => p.name === 'RESERVATÓRIO TIPO BOILER - SOLIS' && p.imageUrl?.startsWith('data:image/jpeg') && p.onDemand), reserv.map((p) => p.name));
+  const cinza = (await req('GET', '/products?active=true&search=SYLLENT%20CINZA', undefined, owner)).data.items[0];
+  check('Syllent Cinza (outra bomba) fica sem foto', cinza.temImagem === false, cinza.name);
+  const depoisFotos = (await req('GET', '/reports/dashboard', undefined, owner)).data;
+  check('equipamentos novos não entram no alerta de compra', depoisFotos.alertas.alertaCompra === dash.alertas.alertaCompra, depoisFotos.alertas.alertaCompra);
+
   // ───────────── 3. recebíveis de cartão ─────────────
   check('operadora não acessa cartões (403)', (await req('GET', '/cards/brands', undefined, operadora.token)).status === 403);
   const pad = await req('POST', '/cards/brands/carregar-padrao', {}, owner);

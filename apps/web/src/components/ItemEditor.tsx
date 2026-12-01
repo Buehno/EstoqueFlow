@@ -116,7 +116,8 @@ export default function ItemEditor({
     // Tamanho/medida só entram se o nome ainda não os traz (itens de tabela já vêm completos).
     const nomeNorm = p.name.toLowerCase();
     const extras = [p.size, p.medidaFormatada].filter((x): x is string => !!x && !nomeNorm.includes(x.toLowerCase()));
-    const rotulo = [p.name, ...extras].join(' · ');
+    // Produto com descrição técnica cadastrada (equipamentos): é ela que entra na proposta.
+    const rotulo = p.description?.trim() ? p.description.trim() : [p.name, ...extras].join(' · ');
     const novoAntes = m ? antes.slice(0, antes.length - m[0].length) + (m[1] ?? '') + rotulo : `${antes}${rotulo}`;
 
     const doisPrecos = temDoisPrecos(p);
@@ -125,6 +126,8 @@ export default function ItemEditor({
       description: novoAntes + depois,
       productId: p.id,
       produtoNome: p.name,
+      // A foto cadastrada no produto vem junto; se o item já tinha foto, ela fica.
+      imageUrl: item.imageUrl ?? p.imageUrl ?? null,
       saldo: p.totalStock,
       onDemand: p.onDemand ?? false,
       precos: doisPrecos ? { parcelado: p.salePrice, aVista: p.cashPrice!, condicao: p.installmentTerms } : null,
@@ -309,8 +312,12 @@ export default function ItemEditor({
                         i === ativo ? 'bg-brand/12' : 'hover:bg-line/50',
                       )}
                     >
+                      {/* Foto do produto ao lado, para reconhecer o item antes de inserir. */}
+                      {p.imageUrl
+                        ? <img src={p.imageUrl} alt="" className="h-12 w-12 shrink-0 rounded-lg border border-line bg-white object-contain" />
+                        : <span className="h-12 w-12 shrink-0 rounded-lg border border-dashed border-line" aria-hidden />}
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13.5px] font-medium">{p.name}</span>
+                        <span className="block truncate text-[13.5px] font-medium">{p.name}{p.imageUrl ? <span className="sr-only"> (com foto)</span> : null}</span>
                         <span className="block text-[11px] text-faint">
                           {[p.size, p.medidaFormatada, p.unit].filter(Boolean).join(' · ')}
                         </span>

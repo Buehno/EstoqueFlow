@@ -93,6 +93,10 @@ export interface Product {
   onDemand?: boolean;
   /** Item temporário: fora da contagem de itens efetivos e do alerta de compra. */
   temporary?: boolean;
+  /** A lista não traz a foto, só este indicador; a foto vem de /products/:id/imagem. */
+  temImagem?: boolean;
+  imageUrl?: string | null;
+  description?: string | null;
   /** Barra × metro: embalagem por comprimento. */
   packType?: 'BARRA' | 'ROLO' | null;
   packLength?: number | null;

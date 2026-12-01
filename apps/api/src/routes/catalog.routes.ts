@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { authenticate, requireRole, requireCap, temCap, CAN_MANAGE } from '../lib/auth.js';
+import { FOTOS_EQUIPAMENTOS } from '../assets/fotos-equipamentos.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { enqueueProduct } from '../services/sync.service.js';
 import { TABELAS_FORNECEDORES } from '../assets/tabelas-fornecedores.js';
@@ -68,6 +69,11 @@ const camposPrecoTabela = {
   onDemand: z.boolean().optional(),
   /** Item temporário: fora da contagem de itens efetivos e do alerta de compra. */
   temporary: z.boolean().optional(),
+  /**
+   * Foto do produto (01/12/2026), como data URI já comprimida no navegador.
+   * É a foto que o /peça mostra ao lado do item e leva para a proposta.
+   */
+  imageUrl: z.string().max(700_000).regex(/^data:image\/(png|jpe?g|webp);base64,/).nullable().optional(),
 };
 
 /** Campos de medida aceitos no cadastro de produto. */
@@ -271,6 +277,9 @@ export default async function catalogRoutes(app: FastifyInstance) {
       contagem: { efetivos, temporarios },
       items: items.map((p) => ({
         ...p,
+        // A foto não vai na lista (pesaria megabytes): só o indicador. Ela vem em GET /products/:id/imagem e na busca.
+        imageUrl: undefined,
+        temImagem: !!p.imageUrl,
         costPrice: Number(p.costPrice),
         salePrice: Number(p.salePrice),
         cashPrice: p.cashPrice == null ? null : Number(p.cashPrice),
@@ -453,6 +462,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
         barcode: p.barcode,
         name: p.name,
         description: p.description,
+        imageUrl: p.imageUrl,
         unit: p.unit,
         size: p.size,
         measure: p.measure == null ? null : Number(p.measure),
@@ -566,6 +576,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
         supplierCode: body.supplierCode || null,
         onDemand: body.onDemand ?? false,
         temporary: body.temporary ?? false,
+        imageUrl: body.imageUrl ?? null,
         packType: body.packType ?? null,
         packLength: body.packType ? body.packLength ?? null : null,
         minStock: body.minStock,
@@ -631,6 +642,49 @@ export default async function catalogRoutes(app: FastifyInstance) {
       return { movimentos: movimentos.count };
     });
     return { ok: true, movimentosApagados: r.movimentos };
+  });
+
+  /**
+   * Carrega as fotos dos equipamentos que a loja enviou (assets/fotos-equipamentos.ts).
+   * Produto que já existe com o mesmo nome (ou que casa com o padrão da foto) e
+   * ainda está SEM foto recebe a foto; equipamento que não está no catálogo é
+   * criado como "sob encomenda", sem preço e sem estoque sugerido, para aparecer
+   * no /peça. Idempotente: nunca troca foto já cadastrada nem duplica produto.
+   */
+  app.post('/products/carregar-fotos-equipamentos', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
+    const companyId = req.user!.companyId;
+    const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const ativos = await prisma.product.findMany({ where: { companyId, active: true }, select: { id: true, name: true, sku: true, imageUrl: true } });
+    const criados: string[] = [];
+    const comFotoNova: string[] = [];
+    const jaTinham: string[] = [];
+    for (const foto of FOTOS_EQUIPAMENTOS) {
+      const alvos = foto.existentes
+        ? ativos.filter((p) => foto.existentes!.test(p.name))
+        : ativos.filter((p) => norm(p.name) === norm(foto.nome));
+      if (alvos.length) {
+        for (const p of alvos) {
+          if (p.imageUrl) { jaTinham.push(p.name); continue; }
+          await prisma.product.update({ where: { id: p.id }, data: { imageUrl: foto.imageUrl } });
+          comFotoNova.push(p.name);
+        }
+        continue;
+      }
+      if (foto.existentes) continue; // foto só para produtos existentes: não cria nada
+      const sku = await gerarSku(companyId, null);
+      const campos = { name: foto.nome, sku, unit: 'UN', onDemand: true, imageUrl: foto.imageUrl };
+      await prisma.product.create({ data: { ...campos, companyId, searchText: montarSearchText(campos) } });
+      criados.push(foto.nome);
+    }
+    return { criados, comFotoNova, jaTinham, total: FOTOS_EQUIPAMENTOS.length };
+  });
+
+  /** A foto de um produto (fora da lista, que não a carrega). */
+  app.get('/products/:id/imagem', async (req) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const p = await prisma.product.findFirst({ where: { id, companyId: req.user!.companyId }, select: { imageUrl: true } });
+    if (!p) throw notFound('Produto não encontrado.');
+    return { imageUrl: p.imageUrl };
   });
 
   app.patch('/products/:id', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
