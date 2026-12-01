@@ -269,6 +269,13 @@ export default function Produtos() {
                   return <span className={q <= 0 && emAlerta ? 'font-semibold text-danger' : ''}>{qty(q)}{unidade ? ` ${unidade}` : ''}</span>;
                 },
               })),
+              // O regulador de compra: a quantidade cheia que deve haver (não os 50% que disparam o alerta).
+              { key: 'sug', header: 'Estoque sugerido', align: 'right', render: (p) => {
+                if (p.temporary) return <span className="text-muted" title="Item temporário não entra na lista de compra">—</span>;
+                if (!(p.minStock > 0)) return <span className="text-muted">não definido</span>;
+                const unidade = p.packType ? (p.packType === 'ROLO' ? (p.minStock === 1 ? 'rolo' : 'rolos') : (p.minStock === 1 ? 'barra' : 'barras')) : '';
+                return <b className="tnum">{qty(p.minStock)}{unidade ? ` ${unidade}` : ''}</b>;
+              } },
               { key: 'v', header: 'Preço', align: 'right', render: (p) => (
                 <div>
                   <span className="tnum">{brl(p.salePrice)}</span>
