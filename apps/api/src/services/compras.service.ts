@@ -142,7 +142,8 @@ export async function posicaoCompra(companyId: string) {
 
   const [produtos, depositos, saidas] = await Promise.all([
     prisma.product.findMany({
-      where: { companyId, active: true },
+      // Item temporário não é item para comprar: fica fora do alerta e da lista.
+      where: { companyId, active: true, temporary: false },
       include: {
         category: { select: { name: true, kind: true } },
         supplier: { select: { name: true } },

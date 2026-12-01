@@ -37,10 +37,10 @@ async function main() {
   check('register', reg.status === 200 && owner, reg);
 
   const me = await req('GET', '/auth/me', undefined, owner);
-  check('/auth/me devolve caps e roleLabel', Array.isArray(me.data.user.caps) && me.data.user.caps.length === 10 && me.data.user.roleLabel === 'Proprietário', me.data.user);
+  check('/auth/me devolve caps e roleLabel', Array.isArray(me.data.user.caps) && me.data.user.caps.length === 12 && me.data.user.roleLabel === 'Proprietário', me.data.user);
 
   const cat = await req('GET', '/auth/users/catalogo', undefined, owner);
-  check('catálogo: 4 papéis atribuíveis e 10 capacidades', cat.data.papeis.length === 4 && cat.data.capacidades.length === 10, cat.data);
+  check('catálogo: 4 papéis atribuíveis e 12 capacidades', cat.data.papeis.length === 4 && cat.data.capacidades.length === 12, cat.data);
 
   // ── papéis ───────────────────────────────────────────────────────
   const gestora = await pessoa(owner, 'Edneia', 'GESTOR');
@@ -49,7 +49,10 @@ async function main() {
   const leitura = await pessoa(owner, 'Visita', 'LEITURA');
 
   const capsDe = async (t) => (await req('GET', '/auth/me', undefined, t)).data.user.caps;
-  check('Gestora tem tudo', (await capsDe(gestora.token)).length === 10);
+  { // 01/12: gestora tem tudo MENOS editar/excluir produto (permissão ligada por pessoa)
+    const c = await capsDe(gestora.token);
+    check('Gestora tem tudo, menos editar/excluir produto', c.length === 11 && !c.includes('EDITAR_PRODUTOS') && c.includes('GERENCIAR_CARTOES'), c);
+  }
   const capsAdmin = await capsDe(admin.token);
   check('Administradora: operacional + cadastros + inventário + resumido + alertas + equipe, sem relatório completo nem regras',
     capsAdmin.includes('VER_RELATORIO_RESUMIDO') && capsAdmin.includes('VER_ALERTAS') && capsAdmin.includes('GERENCIAR_EQUIPE') &&
@@ -99,7 +102,7 @@ async function main() {
 
   // ── papéis antigos continuam valendo ─────────────────────────────
   const antigo = await pessoa(owner, 'Antigo', 'ADMIN');
-  check('papel antigo ADMIN vale como Gestor (tudo)', (await capsDe(antigo.token)).length === 10);
+  check('papel antigo ADMIN vale como Gestor', (await capsDe(antigo.token)).length === 11);
   const vend = await pessoa(owner, 'Vendedor', 'VENDEDOR');
   const capsVend = await capsDe(vend.token);
   check('papel antigo VENDEDOR: balcão + propostas', capsVend.length === 2 && capsVend.includes('VENDER_BALCAO'), capsVend);
@@ -110,7 +113,7 @@ async function main() {
   check('não dá para se desativar', (await req('PATCH', `/auth/users/${gestora.id}`, { active: false }, gestora.token)).status === 409);
 
   const lista = await req('GET', '/auth/users', undefined, owner);
-  check('lista traz permissoes detalhadas por pessoa', lista.data.every((u) => Array.isArray(u.permissoes) && u.permissoes.length === 10 && u.roleLabel));
+  check('lista traz permissoes detalhadas por pessoa', lista.data.every((u) => Array.isArray(u.permissoes) && u.permissoes.length === 12 && u.roleLabel));
 
   console.log(`\n${passou} passaram, ${falhou} falharam`);
   if (falhas.length) { console.log('Falhas:', falhas); process.exit(1); }

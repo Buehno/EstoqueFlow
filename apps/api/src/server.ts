@@ -27,6 +27,8 @@ import reportsRoutes from './routes/reports.routes.js';
 import tutorialRoutes from './routes/tutorial.routes.js';
 import proposalRoutes from './routes/proposals.routes.js';
 import purchaseListsRoutes from './routes/purchase-lists.routes.js';
+import cardsRoutes from './routes/cards.routes.js';
+import { completarImagensDosModelos } from './services/proposta-imagens.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // dist/server.js → apps/api/dist → ../../web/dist
@@ -140,6 +142,7 @@ await app.register(countsRoutes, { prefix: '/api' });
 await app.register(reportsRoutes, { prefix: '/api' });
 await app.register(proposalRoutes, { prefix: '/api' });
 await app.register(purchaseListsRoutes, { prefix: '/api' });
+await app.register(cardsRoutes, { prefix: '/api' });
 
 // ─────────────────────── Frontend (SPA) ───────────────────────
 if (existsSync(WEB_DIST)) {
@@ -238,6 +241,14 @@ try {
     setTimeout(varrerAlertas, 30_000).unref();
     setInterval(varrerAlertas, 10 * 60 * 1000).unref();
   }
+
+  // Fotos das propostas (01/12/2026): completa as fotos que faltam em modelos
+  // e propostas em andamento criados antes de as fotos existirem. Idempotente.
+  setTimeout(() => {
+    completarImagensDosModelos()
+      .then((r) => { if (r.modelos + r.propostas > 0) app.log.info(r, 'Fotos de propostas completadas.'); })
+      .catch((e) => app.log.warn({ err: String(e) }, 'Completar fotos das propostas falhou (a aplicação segue no ar).'));
+  }, 20_000).unref();
 } catch (err) {
   app.log.error(err);
   process.exit(1);

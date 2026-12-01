@@ -63,7 +63,7 @@ export const api = {
 // ─────────────────────────── tipos ───────────────────────────
 export type Capacidade =
   | 'MOVIMENTAR_ESTOQUE' | 'VENDER_BALCAO' | 'GERENCIAR_PROPOSTAS' | 'GERENCIAR_CADASTROS' | 'GERENCIAR_INVENTARIO'
-  | 'VER_RELATORIO_RESUMIDO' | 'VER_RELATORIO_COMPLETO' | 'VER_ALERTAS' | 'GERENCIAR_REGRAS_ALERTA' | 'GERENCIAR_EQUIPE';
+  | 'VER_RELATORIO_RESUMIDO' | 'VER_RELATORIO_COMPLETO' | 'VER_ALERTAS' | 'GERENCIAR_REGRAS_ALERTA' | 'GERENCIAR_EQUIPE' | 'EDITAR_PRODUTOS' | 'GERENCIAR_CARTOES';
 
 export interface Me {
   user: {
@@ -91,6 +91,8 @@ export interface Product {
   supplierCode?: string | null;
   /** Vendido sob encomenda: entra na proposta sem exigir saldo. */
   onDemand?: boolean;
+  /** Item temporário: fora da contagem de itens efetivos e do alerta de compra. */
+  temporary?: boolean;
   /** Barra × metro: embalagem por comprimento. */
   packType?: 'BARRA' | 'ROLO' | null;
   packLength?: number | null;
@@ -203,8 +205,11 @@ export interface GrupoDuplicado {
 }
 
 export interface Dashboard {
-  valorTotalEstoque: number; unidadesTotais: number; produtosAtivos: number;
-  depositos: { id: string; code: string; name: string; skus: number; unidades: number; valor: number; semSaldo: number }[];
+  valorTotalEstoque: number; unidadesTotais: number;
+  /** Itens EFETIVOS (temporários vêm em `temporarios`). */
+  produtosAtivos: number;
+  temporarios?: { produtos: number; unidades: number; valor: number };
+  depositos: { id: string; code: string; name: string; skus: number; unidades: number; valor: number; semSaldo: number; temporarios?: number; unidadesTemporarias?: number }[];
   alertas: {
     alertaCompra: number; semMinimo: number; abaixoMinimo: number;
     lista: {

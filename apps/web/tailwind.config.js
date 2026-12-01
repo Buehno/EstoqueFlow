@@ -21,15 +21,17 @@ export default {
         warn: 'rgb(var(--c-warn) / <alpha-value>)',
         danger: 'rgb(var(--c-danger) / <alpha-value>)',
         info: 'rgb(var(--c-info) / <alpha-value>)',
+        accent: { DEFAULT: 'rgb(var(--c-accent) / <alpha-value>)', ink: 'rgb(var(--c-accent-ink) / <alpha-value>)' },
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
-        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        sans: ['"Instrument Sans Variable"', '"Instrument Sans"', 'system-ui', '-apple-system', 'Segoe UI', 'sans-serif'],
+        display: ['"Bricolage Grotesque"', '"Instrument Sans Variable"', 'system-ui', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'monospace'],
       },
-      borderRadius: { xl: '14px', '2xl': '18px' },
+      borderRadius: { lg: '8px', xl: '10px', '2xl': '14px' },
       boxShadow: {
-        card: '0 1px 2px rgb(15 23 42 / 0.04), 0 8px 24px -12px rgb(15 23 42 / 0.12)',
-        pop: '0 12px 40px -12px rgb(15 23 42 / 0.28)',
+        card: 'none',
+        pop: '0 10px 32px -10px rgb(19 26 46 / 0.30)',
       },
       keyframes: {
         'fade-up': { '0%': { opacity: '0', transform: 'translateY(6px)' }, '100%': { opacity: '1', transform: 'none' } },
@@ -37,7 +39,7 @@ export default {
         shimmer: { '100%': { transform: 'translateX(100%)' } },
       },
       animation: {
-        'fade-up': 'fade-up .22s cubic-bezier(.2,.7,.3,1) both',
+        'fade-up': 'none',
         'scale-in': 'scale-in .18s cubic-bezier(.2,.7,.3,1) both',
       },
     },

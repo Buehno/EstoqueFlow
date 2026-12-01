@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { authenticate, requireRole, requireCap, CAN_MANAGE } from '../lib/auth.js';
+import { authenticate, requireRole, requireCap, temCap, CAN_MANAGE } from '../lib/auth.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { enqueueProduct } from '../services/sync.service.js';
 import { TABELAS_FORNECEDORES } from '../assets/tabelas-fornecedores.js';
@@ -66,6 +66,8 @@ const camposPrecoTabela = {
   supplierCode: z.string().max(80).nullable().optional(),
   /** Venda sob encomenda: entra na proposta sem exigir saldo. */
   onDemand: z.boolean().optional(),
+  /** Item temporário: fora da contagem de itens efetivos e do alerta de compra. */
+  temporary: z.boolean().optional(),
 };
 
 /** Campos de medida aceitos no cadastro de produto. */
@@ -236,6 +238,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
         search: z.string().optional(),
         categoryId: z.string().uuid().optional(),
         active: z.enum(['true', 'false']).optional(),
+        temporary: z.enum(['true', 'false']).optional(),
         take: z.coerce.number().min(1).max(500).default(100),
         skip: z.coerce.number().min(0).default(0),
       })
@@ -245,10 +248,11 @@ export default async function catalogRoutes(app: FastifyInstance) {
       companyId: req.user!.companyId,
       ...(q.active ? { active: q.active === 'true' } : {}),
       ...(q.categoryId ? { categoryId: q.categoryId } : {}),
+      ...(q.temporary ? { temporary: q.temporary === 'true' } : {}),
       ...filtroBusca(q.search),
     };
 
-    const [items, total] = await Promise.all([
+    const [items, total, efetivos, temporarios] = await Promise.all([
       prisma.product.findMany({
         where,
         include: { category: true, supplier: true, stockItems: { include: { warehouse: true } } },
@@ -257,10 +261,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
         skip: q.skip,
       }),
       prisma.product.count({ where }),
+      prisma.product.count({ where: { companyId: req.user!.companyId, active: true, temporary: false } }),
+      prisma.product.count({ where: { companyId: req.user!.companyId, active: true, temporary: true } }),
     ]);
 
     return {
       total,
+      /** Contagens do catálogo ativo: itens efetivos × temporários. */
+      contagem: { efetivos, temporarios },
       items: items.map((p) => ({
         ...p,
         costPrice: Number(p.costPrice),
@@ -291,7 +299,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * produto que ainda não tem um ID nesse formato. O código anterior fica em
    * `legacySku` e continua achável na busca. Idempotente.
    */
-  app.post('/products/gerar-ids-unicos', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) =>
+  app.post('/products/gerar-ids-unicos', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) =>
     gerarIdsUnicos(req.user!.companyId, montarSearchText),
   );
 
@@ -301,7 +309,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * produtos cujo nome bate com a família e que ainda não têm embalagem
    * cadastrada. Idempotente; nunca sobrescreve uma embalagem já definida.
    */
-  app.post('/products/aplicar-embalagens-padrao', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) => {
+  app.post('/products/aplicar-embalagens-padrao', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const companyId = req.user!.companyId;
     const produtos = await prisma.product.findMany({ where: { companyId, active: true, packType: null }, select: { id: true, name: true } });
     const aplicados: Record<string, number> = {};
@@ -326,7 +334,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * proposta mesmo sem saldo). Idempotente pelo SKU: rodar de novo atualiza
    * preços/descrições e não duplica; estoque e saldo nunca são tocados.
    */
-  app.post('/products/seed-tabelas-fornecedores', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) => {
+  app.post('/products/seed-tabelas-fornecedores', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const companyId = req.user!.companyId;
 
     const categorias = new Map<string, string>();
@@ -459,6 +467,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
         supplierCode: p.supplierCode,
         supplier: p.supplier?.name ?? null,
         onDemand: p.onDemand,
+        temporary: p.temporary,
         legacySku: p.legacySku,
         packType: p.packType,
         packLength: p.packLength == null ? null : Number(p.packLength),
@@ -556,6 +565,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
         priceTable: body.priceTable || null,
         supplierCode: body.supplierCode || null,
         onDemand: body.onDemand ?? false,
+        temporary: body.temporary ?? false,
         packType: body.packType ?? null,
         packLength: body.packType ? body.packLength ?? null : null,
         minStock: body.minStock,
@@ -576,7 +586,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * busca, do balcão, do /peça, das propostas novas e da lista de compra; o
    * histórico e as propostas antigas continuam intactos. Reativável.
    */
-  app.post('/products/:id/remover', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) => {
+  app.post('/products/:id/remover', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const { motivo } = z.object({ motivo: z.string().optional() }).parse(req.body ?? {});
     const companyId = req.user!.companyId;
@@ -604,7 +614,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
    * VENDIDO no balcão não é apagado — a venda ficaria sem o item — e volta
    * 409 explicando; esse continua só desativado.
    */
-  app.delete('/products/:id', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) => {
+  app.delete('/products/:id', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const companyId = req.user!.companyId;
     const produto = await prisma.product.findFirst({ where: { id, companyId } });
@@ -623,7 +633,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
     return { ok: true, movimentosApagados: r.movimentos };
   });
 
-  app.patch('/products/:id', { preHandler: requireCap('GERENCIAR_CADASTROS') }, async (req) => {
+  app.patch('/products/:id', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const body = z
       .object({
@@ -697,6 +707,7 @@ export default async function catalogRoutes(app: FastifyInstance) {
     const companyId = req.user!.companyId;
     let criados = 0;
     let atualizados = 0;
+    let ignorados = 0;
 
     // resolve as categorias informadas por nome, criando as que faltarem
     const nomesCategoria = [...new Set(body.items.map((i) => i.categoria).filter(Boolean) as string[])];
@@ -719,12 +730,14 @@ export default async function catalogRoutes(app: FastifyInstance) {
         searchText: montarSearchText(campos),
       };
       const existing = await prisma.product.findFirst({ where: { companyId, sku: item.sku } });
+      // Importação cria à vontade; ALTERAR produto existente é só de quem pode editar.
+      if (existing && !temCap(req.user, 'EDITAR_PRODUTOS')) { ignorados++; continue; }
       const saved = existing
         ? await prisma.product.update({ where: { id: existing.id }, data: dados })
         : await prisma.product.create({ data: { ...dados, companyId } });
       existing ? atualizados++ : criados++;
       await prisma.$transaction(async (tx) => enqueueProduct(tx, companyId, saved.id));
     }
-    return { criados, atualizados, total: body.items.length };
+    return { criados, atualizados, ignorados, total: body.items.length };
   });
 }

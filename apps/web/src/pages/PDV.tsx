@@ -96,7 +96,7 @@ export default function PDV() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold tracking-tight">PDV · Venda balcão</h1>
+          <h1 className="text-[26px] font-bold tracking-tight">Saída balcão</h1>
           <p className="mt-1 text-[14px] text-muted">Ache o produto pela descrição. A baixa no depósito é automática.</p>
         </div>
         <div className="w-full sm:w-64">
@@ -181,7 +181,7 @@ export default function PDV() {
                     <button
                       key={p.v}
                       onClick={() => setPagamento(p.v)}
-                      className={`btn btn-sm justify-start gap-2 border ${pagamento === p.v ? 'border-brand bg-brand/12 text-brand' : 'border-line bg-raised text-muted'}`}
+                      className={`btn justify-center gap-2 border ${pagamento === p.v ? 'border-ink bg-ink text-surface' : 'border-[#b9c2d6] bg-raised text-ink'}`}
                       aria-pressed={pagamento === p.v}
                     >
                       <p.icon size={15} /> {p.label}
@@ -206,7 +206,7 @@ export default function PDV() {
                 <div className="flex items-baseline justify-between pt-1"><dt className="text-[15px] font-semibold">Total</dt><dd className="text-[26px] font-bold tnum">{brl(total)}</dd></div>
               </dl>
 
-              <button onClick={finalizar} disabled={busy || !itens.length} className="btn-primary w-full gap-2">
+              <button onClick={finalizar} disabled={busy || !itens.length} className="btn-accent w-full gap-2">
                 <Receipt size={17} /> {busy ? 'Finalizando…' : 'Finalizar venda'}
               </button>
             </div>
@@ -217,7 +217,7 @@ export default function PDV() {
       <Modal open={!!cupom} onClose={() => setCupom(null)} title={`Cupom da venda #${cupom?.number ?? ''}`}>
         {cupom && (
           <div className="font-mono text-[13px]">
-            <p className="text-center text-[15px] font-bold">EstoqueFlow</p>
+            <p className="text-center text-[15px] font-bold">Jund Aquece</p>
             <p className="mt-0.5 text-center text-faint">{cupom.warehouse} · {cupom.vendedor}</p>
             <hr className="my-3 border-dashed border-line" />
             <ul className="space-y-1.5">

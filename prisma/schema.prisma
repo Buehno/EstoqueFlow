@@ -124,6 +124,8 @@ model Company {
   proposals         Proposal[]
   proposalTemplates ProposalTemplate[]
   purchaseLists     PurchaseList[]
+  cardBrands        CardBrand[]
+  cardSales         CardSale[]
 
   @@map("companies")
 }
@@ -299,6 +301,9 @@ model Product {
   /// Vendido SOB ENCOMENDA: entra na proposta mesmo sem saldo em estoque e a
   /// proposta não exige saldo dele. É o caso dos itens das tabelas de fornecedor.
   onDemand         Boolean   @default(false) @map("on_demand")
+  /// Item TEMPORÁRIO em estoque (01/12/2026): não entra na contagem de itens
+  /// efetivos nem na lista/alerta de compra; aparece numa contagem à parte.
+  temporary        Boolean   @default(false)
 
   /// Embalagem por comprimento (barra × metro, §4 do plano): "BARRA" ou "ROLO"
   /// e o comprimento de cada peça em metros (tubo de cobre: BARRA de 5 m).
@@ -873,4 +878,72 @@ model ProposalEvent {
 
   @@index([proposalId, createdAt])
   @@map("proposal_events")
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Recebíveis de cartão (01/12/2026) — substitui a planilha de gestão de
+// pagamentos de cartão: bandeiras e taxas, lançamentos de vendas e a agenda
+// de parcelas a receber. As parcelas não são gravadas: saem do lançamento
+// (1ª parcela = data da venda + prazo; as seguintes, de mês em mês).
+// ═══════════════════════════════════════════════════════════════════════════
+model CardBrand {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  name      String
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rates   CardRate[]
+  sales   CardSale[]
+
+  @@unique([companyId, name])
+  @@map("card_brands")
+}
+
+model CardRate {
+  id             String  @id @default(uuid()) @db.Uuid
+  brandId        String  @map("brand_id") @db.Uuid
+  /// Tipo de uso: DÉBITO, CREDITO, 2 A 6, 7 A 12, PIX…
+  type           String
+  /// Taxa de administração em % (1,63 = 1,63%).
+  feePercent     Decimal @default(0) @map("fee_percent") @db.Decimal(7, 4)
+  /// Prazo de recebimento da 1ª parcela, em dias corridos.
+  settlementDays Int     @default(0) @map("settlement_days")
+  sortOrder      Int     @default(0) @map("sort_order")
+
+  brand CardBrand @relation(fields: [brandId], references: [id], onDelete: Cascade)
+
+  @@unique([brandId, type])
+  @@map("card_rates")
+}
+
+model CardSale {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @map("company_id") @db.Uuid
+  saleDate  DateTime @map("sale_date") @db.Date
+  amount    Decimal  @db.Decimal(14, 2)
+  brandId   String?  @map("brand_id") @db.Uuid
+  /// Retrato da bandeira/tipo/taxa/prazo na hora do lançamento: reajuste de
+  /// taxa no cadastro não muda o que já foi lançado.
+  brandName      String   @map("brand_name")
+  type           String
+  feePercent     Decimal  @map("fee_percent") @db.Decimal(7, 4)
+  settlementDays Int      @default(0) @map("settlement_days")
+  installments   Int      @default(1)
+  netAmount      Decimal  @map("net_amount") @db.Decimal(14, 2)
+  firstDueDate   DateTime @map("first_due_date") @db.Date
+  notes          String?
+  createdById    String?  @map("created_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  brand   CardBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, saleDate])
+  @@index([companyId, brandId])
+  @@map("card_sales")
 }

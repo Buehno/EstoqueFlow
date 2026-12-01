@@ -20,7 +20,12 @@ export default function Produtos() {
   const [verRemovidos, setVerRemovidos] = useState(false);
   const toast = useToast();
   const { pode } = useAuth();
-  const podeCarregarTabelas = pode('GERENCIAR_CADASTROS');
+  const podeCadastrar = pode('GERENCIAR_CADASTROS');
+  /** Alterar, desativar ou excluir produto existente é permissão própria (só a Daniele, por padrão). */
+  const podeEditar = pode('EDITAR_PRODUTOS');
+  /** Filtro efetivos × temporários e as duas contagens do catálogo ativo. */
+  const [filtroTemp, setFiltroTemp] = useState<'todos' | 'efetivos' | 'temporarios'>('todos');
+  const [contagem, setContagem] = useState<{ efetivos: number; temporarios: number } | null>(null);
 
   /**
    * Carrega/atualiza as tabelas de preço dos fornecedores (SOLIS, SYLLENT,
@@ -80,8 +85,10 @@ export default function Produtos() {
 
   const load = async (q = '') => {
     setLoading(true);
-    const res = await api.get<{ items: Product[] }>(`/products?take=200${verRemovidos ? '' : '&active=true'}${q ? `&search=${encodeURIComponent(q)}` : ''}`);
+    const temp = filtroTemp === 'todos' ? '' : `&temporary=${filtroTemp === 'temporarios'}`;
+    const res = await api.get<{ items: Product[]; contagem?: { efetivos: number; temporarios: number } }>(`/products?take=200${verRemovidos ? '' : '&active=true'}${temp}${q ? `&search=${encodeURIComponent(q)}` : ''}`);
     setItems(res.items);
+    if (res.contagem) setContagem(res.contagem);
     setLoading(false);
   };
 
@@ -104,7 +111,7 @@ export default function Produtos() {
     const t = setTimeout(() => void load(search), 320);
     return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, verRemovidos]);
+  }, [search, verRemovidos, filtroTemp]);
 
   /** Exclui o produto de vez (saldo e histórico de movimentos juntos). */
   const remover = async () => {
@@ -137,6 +144,7 @@ export default function Produtos() {
     // Campos opcionais de tabela: vazio vira nulo (não zero); checkbox vira booleano.
     f.cashPrice = String(fd.get('cashPrice') ?? '').trim() === '' ? null : Number(fd.get('cashPrice'));
     f.onDemand = fd.get('onDemand') === 'on';
+    f.temporary = fd.get('temporary') === 'on';
     // Barra × metro: sem tipo, limpa o comprimento também.
     f.packType = String(fd.get('packType') ?? '') || null;
     f.packLength = f.packType && String(fd.get('packLength') ?? '').trim() !== '' ? Number(fd.get('packLength')) : null;
@@ -181,32 +189,36 @@ export default function Produtos() {
           <p className="mt-1 text-[14px] text-muted">Catálogo compartilhado por todos os depósitos.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {podeCarregarTabelas && (
+          {podeEditar && (
             <button onClick={() => void gerarIdsUnicos()} disabled={gerandoIds} className="btn-ghost btn-sm gap-2" title="Prefixo da categoria + sequencial (TUB-00012) para quem ainda não tem; o código antigo fica guardado">
               <Fingerprint size={15} /> {gerandoIds ? 'Gerando…' : 'Gerar IDs únicos'}
             </button>
           )}
-          {podeCarregarTabelas && (
+          {podeEditar && (
             <button onClick={() => void aplicarEmbalagensPadrao()} disabled={aplicandoEmbalagens} className="btn-ghost btn-sm gap-2" title="Tubo de cobre 5 m, aquatherm 3 m, marrom 6 m, condulete 3 m, PPR 3 m, Elumaflex rolo 2 m — só nos tubos ainda sem embalagem">
               <Ruler size={15} /> {aplicandoEmbalagens ? 'Aplicando…' : 'Aplicar barras padrão'}
             </button>
           )}
-          {podeCarregarTabelas && (
+          {podeEditar && (
             <button onClick={() => void carregarTabelasFornecedores()} disabled={carregandoTabelas} className="btn-ghost btn-sm gap-2" title="SOLIS, SYLLENT, INOVA, THOLZ (e SODRAMAR 2015/2016, desatualizada): cria ou atualiza os produtos com preço parcelado e à vista">
               <BookOpen size={15} /> {carregandoTabelas ? 'Carregando…' : 'Carregar tabelas de fornecedores'}
             </button>
           )}
-          {podeCarregarTabelas && (
+          {podeCadastrar && (
             <button onClick={() => setModal('categorias')} className="btn-ghost btn-sm gap-2" title="Diz o que é peça e o que é equipamento (filtro do relatório de compras) e o prefixo do ID único">
               <Tags size={15} /> Categorias
             </button>
           )}
-          <button onClick={() => setModal('lote')} className="btn-ghost btn-sm gap-2">
-            <Upload size={15} /> Importar lista
-          </button>
-          <button id="btn-novo-produto" onClick={() => { setEditing(null); setTipoEmbalagem(''); setModal('novo'); }} className="btn-primary btn-sm gap-2">
-            <Plus size={16} /> Novo produto
-          </button>
+          {podeCadastrar && (
+            <button onClick={() => setModal('lote')} className="btn-ghost btn-sm gap-2">
+              <Upload size={15} /> Importar lista
+            </button>
+          )}
+          {podeCadastrar && (
+            <button id="btn-novo-produto" onClick={() => { setEditing(null); setTipoEmbalagem(''); setModal('novo'); }} className="btn-primary btn-sm gap-2">
+              <Plus size={16} /> Novo produto
+            </button>
+          )}
         </div>
       </header>
 
@@ -220,10 +232,25 @@ export default function Produtos() {
           aria-label="Buscar produtos"
         />
       </div>
-      <label className="-mt-3 flex items-center gap-2 text-[13px] text-muted">
-        <input type="checkbox" checked={verRemovidos} onChange={(e) => setVerRemovidos(e.target.checked)} className="h-4 w-4" />
-        Mostrar produtos desativados
-      </label>
+      <div className="-mt-2 flex flex-wrap items-center gap-x-5 gap-y-2">
+        <div role="radiogroup" aria-label="Filtrar itens efetivos ou temporários" className="flex gap-1.5">
+          {([
+            ['todos', 'Todos', contagem ? contagem.efetivos + contagem.temporarios : null],
+            ['efetivos', 'Itens efetivos', contagem?.efetivos ?? null],
+            ['temporarios', 'Temporários', contagem?.temporarios ?? null],
+          ] as const).map(([valor, rotulo, n]) => (
+            <button key={valor} type="button" role="radio" aria-checked={filtroTemp === valor} onClick={() => setFiltroTemp(valor)}
+              className={filtroTemp === valor ? 'chip bg-ink text-surface' : 'chip bg-line/60 text-muted hover:text-ink'}>
+              {rotulo}{n != null && <b className="tnum">{n}</b>}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-[13px] text-muted">
+          <input type="checkbox" checked={verRemovidos} onChange={(e) => setVerRemovidos(e.target.checked)} className="h-4 w-4" />
+          Mostrar produtos desativados
+        </label>
+        {!podeEditar && <p className="text-[13px] text-muted">Alterar ou excluir produto é restrito a quem tem a permissão "Editar e excluir produtos".</p>}
+      </div>
 
       <Card>
         {loading ? (
@@ -235,10 +262,10 @@ export default function Produtos() {
             empty={<Empty icon={<Package size={24} />} title="Nenhum produto cadastrado" body="Cadastre o primeiro produto para começar a movimentar o estoque." action={<button onClick={() => setModal('novo')} className="btn-primary btn-sm mt-2 gap-2"><Plus size={15} /> Cadastrar produto</button>} />}
             columns={[
               { key: 'n', header: 'Produto', render: (p) => (
-                <button onClick={() => { setEditing(p); setTipoEmbalagem(p.packType ?? ''); setModal('novo'); }} className="text-left">
-                  <p className="font-medium text-ink hover:text-brand">{p.name}</p>
+                <div>
+                  <p className="font-medium text-ink">{p.name}</p>
                   <p className="font-mono text-[11.5px] text-faint">{p.sku}{p.legacySku ? ` · antes ${p.legacySku}` : ''}{p.barcode ? ` · ${p.barcode}` : ''}</p>
-                </button>
+                </div>
               ) },
               { key: 'c', header: 'Categoria', render: (p) => p.category ? <Badge>{p.category.name}</Badge> : <span className="text-faint">—</span> },
               { key: 's', header: 'Estoque total', align: 'right', render: (p) => (
@@ -267,8 +294,16 @@ export default function Produtos() {
                   )}
                 </div>
               ) },
-              { key: 'e', header: '', render: (p) => p.onDemand ? <Badge tone="warn">sob encomenda</Badge> : null },
-              { key: 'a', header: '', align: 'right', render: (p) => p.active ? null : <Badge tone="warn">inativo</Badge> },
+              { key: 'e', header: '', render: (p) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {p.temporary && <Badge tone="info">temporário</Badge>}
+                  {p.onDemand && <Badge tone="warn">sob encomenda</Badge>}
+                  {!p.active && <Badge tone="warn">inativo</Badge>}
+                </div>
+              ) },
+              ...(podeEditar ? [{ key: 'a', header: '', align: 'right' as const, render: (p: Product) => (
+                <button onClick={() => { setEditing(p); setTipoEmbalagem(p.packType ?? ''); setModal('novo'); }} className="btn-ghost btn-sm" aria-label={`Editar ${p.name}`}>Editar</button>
+              ) }] : []),
             ]}
           />
         )}
@@ -332,11 +367,15 @@ export default function Produtos() {
             <input type="checkbox" name="onDemand" defaultChecked={editing?.onDemand ?? false} className="h-4 w-4" />
             <span><b>Vendido sob encomenda</b> — entra na proposta mesmo sem saldo em estoque (itens de tabela de fornecedor).</span>
           </label>
+          <label className="flex items-start gap-2 text-[13px] text-ink sm:col-span-2">
+            <input type="checkbox" name="temporary" defaultChecked={editing?.temporary ?? false} className="mt-0.5 h-4 w-4" />
+            <span><b>Item temporário</b> — está no estoque só de passagem. Não entra na contagem de itens efetivos nem na lista de compra; aparece na contagem de temporários.</span>
+          </label>
           <Field label="Estoque sugerido" hint="Quantidade que deve haver; em 50% dela dispara a compra">
             <Input name="minStock" type="number" step="0.001" min="0" defaultValue={editing?.minStock ?? 0} />
           </Field>
           <div className="flex items-end justify-end gap-2 sm:col-span-2">
-            {editing && podeCarregarTabelas && (
+            {editing && podeEditar && (
               <div className="mr-auto flex gap-2">
                 <button type="button" onClick={() => setRemovendo(editing)} className="btn-ghost gap-1.5 text-danger hover:text-danger"><Trash2 size={15} /> Excluir do sistema</button>
                 {!editing.active && <button type="button" onClick={() => reativar(editing)} className="btn-ghost">Reativar</button>}

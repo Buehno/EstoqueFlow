@@ -402,18 +402,11 @@ function conteudoPdf(p: PropostaExport, chaves: ReturnType<typeof chavesImagensP
       { text: 'TOTAL', style: 'th', alignment: 'right', fillColor: `#${CINZA_CABECALHO}` },
     ],
   ];
-  p.itens.forEach((item, i) => {
-    const chaveImagem = chaves.itens[i];
+  p.itens.forEach((item) => {
     // O `\n` é preservado pelo pdfmake — a descrição costuma ter várias linhas.
-    const descricao: Content = { text: item.descricao, alignment: 'left', fontSize: 9, lineHeight: 1.2 };
-    const celulaDescricao: PdfTableCell = chaveImagem
-      ? {
-          columns: [
-            { image: chaveImagem, width: 70, margin: [0, 0, 8, 0] },
-            { ...descricao, width: '*' },
-          ],
-        }
-      : descricao;
+    // As fotos NÃO entram na tabela: vão juntas depois da validade, como na
+    // proposta padrão da loja (ver `galeria` abaixo).
+    const celulaDescricao: PdfTableCell = { text: item.descricao, alignment: 'left', fontSize: 9, lineHeight: 1.2 };
     body.push([
       { text: item.quantidadeTexto, alignment: 'center', fontSize: 9.5 },
       celulaDescricao,
@@ -465,6 +458,23 @@ function conteudoPdf(p: PropostaExport, chaves: ReturnType<typeof chavesImagensP
 
   // 10. Validade.
   c.push({ text: `Proposta válida por ${p.validadeDias} dias`, style: 'corpo', margin: [0, 8, 0, 0] });
+
+  // 10b. Fotos dos produtos, lado a lado, logo depois da validade — é onde
+  // elas ficam na proposta padrão da loja (01/12/2026). Até 3 por linha.
+  const fotos = chaves.itens.filter((k): k is string => Boolean(k));
+  for (let i = 0; i < fotos.length; i += 3) {
+    const linhaFotos = fotos.slice(i, i + 3);
+    c.push({
+      columns: [
+        { width: '*', text: '' },
+        ...linhaFotos.map((k) => ({ image: k, fit: [150, 150] as [number, number], width: 160, alignment: 'center' as const })),
+        { width: '*', text: '' },
+      ],
+      columnGap: 10,
+      unbreakable: true,
+      margin: [0, i === 0 ? 14 : 8, 0, 0],
+    });
+  }
 
   // 11 a 13. Fechamento, assinatura, data por extenso e nota: mantidos juntos
   // para a assinatura nunca ficar órfã no alto de uma página nova.
@@ -651,18 +661,12 @@ function tabelaDocx(p: PropostaExport): Table {
   });
 
   const corpo = p.itens.map((item) => {
-    const imagem = imagemDocx(item.imagemBase64, 110, 110);
     const paragrafosDescricao = linhas(item.descricao).map((linha) => par(linha, { size: 9.5, depois: 1 }));
     return new TableRow({
       children: [
         celula([par(item.quantidadeTexto, { size: 10, align: AlignmentType.CENTER })], LARGURAS_DOCX[0]!),
-        // Foto (quando houver) acima da descrição — uma linha por parágrafo, preservando os `\n`.
-        celula(
-          imagem
-            ? [new Paragraph({ alignment: AlignmentType.LEFT, spacing: { after: 60 }, children: [imagem] }), ...paragrafosDescricao]
-            : paragrafosDescricao,
-          LARGURAS_DOCX[1]!,
-        ),
+        // Uma linha por parágrafo, preservando os `\n`. As fotos vão depois da validade.
+        celula(paragrafosDescricao, LARGURAS_DOCX[1]!),
         celula([par(moeda(item.total), { size: 10, align: AlignmentType.RIGHT })], LARGURAS_DOCX[2]!),
       ],
     });
@@ -784,6 +788,18 @@ export async function gerarDocx(p: PropostaExport): Promise<Buffer> {
 
   // 10. Validade.
   filhos.push(par(`Proposta válida por ${p.validadeDias} dias`, { size: 9.5, antes: 8 }));
+
+  // 10b. Fotos dos produtos lado a lado, depois da validade — como na proposta padrão.
+  const fotosDocx = p.itens.map((i) => imagemDocx(i.imagemBase64, 170, 170)).filter((f): f is ImageRun => Boolean(f));
+  for (let i = 0; i < fotosDocx.length; i += 3) {
+    const linhaFotos = fotosDocx.slice(i, i + 3);
+    filhos.push(new Paragraph({
+      alignment: AlignmentType.CENTER,
+      keepNext: true,
+      spacing: { before: i === 0 ? 240 : 120, after: 120 },
+      children: linhaFotos.flatMap((f, j) => (j === 0 ? [f] : [new TextRun({ text: '      ' }), f])),
+    }));
+  }
 
   // 11. Fechamento + assinatura.
   if (p.fechamento) {

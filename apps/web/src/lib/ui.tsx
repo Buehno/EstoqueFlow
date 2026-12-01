@@ -266,11 +266,11 @@ export function Table<T>({ columns, rows, empty, keyOf }: {
 }
 
 // ═══════════════════════════ tema ═══════════════════════════
+/** Tema único (claro) desde a identidade Jund Aquece; mantido para quem ainda importa. */
 export function useTheme() {
-  const [dark, setDark] = useState(() => localStorage.getItem('ef.theme') !== 'light');
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', dark);
-    localStorage.setItem('ef.theme', dark ? 'dark' : 'light');
-  }, [dark]);
-  return useMemo(() => ({ dark, toggle: () => setDark((d) => !d) }), [dark]);
+    document.documentElement.classList.remove('dark');
+    try { localStorage.removeItem('ef.theme'); } catch { /* sem storage */ }
+  }, []);
+  return useMemo(() => ({ dark: false, toggle: () => {} }), []);
 }

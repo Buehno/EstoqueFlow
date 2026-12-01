@@ -29,6 +29,8 @@ export const CAPACIDADES = [
   'VER_ALERTAS',
   'GERENCIAR_REGRAS_ALERTA',
   'GERENCIAR_EQUIPE',
+  'EDITAR_PRODUTOS',
+  'GERENCIAR_CARTOES',
 ] as const;
 export type Capacidade = (typeof CAPACIDADES)[number];
 
@@ -43,16 +45,23 @@ export const ROTULO_CAPACIDADE: Record<Capacidade, { titulo: string; descricao: 
   VER_ALERTAS: { titulo: 'Ver alertas de compra', descricao: 'Lista de reposição (itens em 50% do estoque sugerido)' },
   GERENCIAR_REGRAS_ALERTA: { titulo: 'Regras de alerta', descricao: 'Estoque sugerido dos produtos, estornos, correções e e-mail diário' },
   GERENCIAR_EQUIPE: { titulo: 'Equipe', descricao: 'Adicionar, editar, excluir pessoas e ligar/desligar permissões' },
+  EDITAR_PRODUTOS: { titulo: 'Editar e excluir produtos', descricao: 'Alterar, desativar ou excluir produtos já cadastrados. Nenhum papel tem de fábrica: ligue só para quem deve mexer' },
+  GERENCIAR_CARTOES: { titulo: 'Recebíveis de cartão', descricao: 'Bandeiras e taxas, lançamentos de vendas no cartão, parcelas a receber e simulação de adiantamento' },
 };
 
 const TUDO = new Set<Capacidade>(CAPACIDADES);
+/**
+ * Gestão: tudo, MENOS editar/excluir produto. Pedido de 01/12/2026 — só a
+ * Daniele altera ou exclui produto; a permissão é ligada por pessoa na Equipe.
+ */
+const GESTAO = new Set<Capacidade>(CAPACIDADES.filter((c) => c !== 'EDITAR_PRODUTOS'));
 const OPERACIONAL = new Set<Capacidade>(['MOVIMENTAR_ESTOQUE', 'VENDER_BALCAO', 'GERENCIAR_PROPOSTAS']);
 
 /** Capacidades que cada papel tem de fábrica. */
 export const PADRAO_POR_PAPEL: Record<Role, ReadonlySet<Capacidade>> = {
   OWNER: TUDO,
-  GESTOR: TUDO,
-  ADMIN: TUDO,
+  GESTOR: GESTAO,
+  ADMIN: GESTAO,
   ADMINISTRADOR: new Set<Capacidade>([
     ...OPERACIONAL, 'GERENCIAR_CADASTROS', 'GERENCIAR_INVENTARIO',
     'VER_RELATORIO_RESUMIDO', 'VER_ALERTAS', 'GERENCIAR_EQUIPE',

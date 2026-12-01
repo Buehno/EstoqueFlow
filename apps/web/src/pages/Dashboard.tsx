@@ -35,7 +35,7 @@ export default function Dashboard() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Valor em estoque" value={brl(d.valorTotalEstoque)} sub={`${int(d.unidadesTotais)} unidades`} icon={<Boxes size={18} />} />
-        <Stat label="Produtos ativos" value={int(d.produtosAtivos)} sub={`${d.depositos.length} depósito(s)`} icon={<Package size={18} />} />
+        <Stat label="Itens efetivos" value={int(d.produtosAtivos)} sub={`${d.depositos.length} depósito(s)`} icon={<Package size={18} />} />
         <Stat
           label="Alerta de compra"
           value={int(d.alertas.alertaCompra)}
@@ -50,6 +50,19 @@ export default function Dashboard() {
           icon={<ShoppingCart size={18} />}
         />
       </div>
+
+      {(d.temporarios?.produtos ?? 0) > 0 && (
+        <div className="card flex flex-wrap items-center gap-x-8 gap-y-2 px-5 py-4">
+          <div>
+            <p className="text-[13px] font-semibold text-muted">Itens temporários em estoque</p>
+            <p className="text-[22px] font-bold tnum">{int(d.temporarios!.produtos)}</p>
+          </div>
+          <p className="text-[13.5px] text-muted">
+            {int(d.temporarios!.unidades)} unidade(s) · {brl(d.temporarios!.valor)}. Ficam fora da contagem de itens efetivos, do valor em estoque e do alerta de compra.
+          </p>
+          <Link to="/app/produtos" className="btn-ghost btn-sm ml-auto">Ver em Produtos</Link>
+        </div>
+      )}
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card title="Vendas dos últimos 30 dias" subtitle={`Margem no período: ${d.vendas.ultimos30.margem.toFixed(1)}%`} className="xl:col-span-2">
@@ -98,6 +111,7 @@ export default function Dashboard() {
                 <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted">
                   <span>{int(w.skus)} SKUs</span>
                   <span>{int(w.unidades)} un.</span>
+                  {(w.temporarios ?? 0) > 0 && <span>{int(w.temporarios!)} temporário(s)</span>}
                   {w.semSaldo > 0 && <span className="text-faint">{w.semSaldo} sem saldo aqui</span>}
                 </div>
               </li>

@@ -7,46 +7,30 @@
    Um par de temas, uma escala. Nenhum hex solto nas telas.
    ══════════════════════════════════════════════════════════════════════════ */
 @layer base {
+  /* Identidade Jund Aquece (protótipo aprovado em nov/2026): fundo cinza claro,
+     cartões brancos sem sombra, vermelho da marca nas ações e no item ativo do
+     menu, amarelo só no botão que fecha a operação. Tema único, claro. */
   :root {
-    --c-bg: 247 249 252;
+    --c-bg: 241 243 246;
     --c-surface: 255 255 255;
     --c-raised: 255 255 255;
-    --c-line: 226 232 240;
-    --c-ink: 15 23 42;
-    --c-muted: 71 85 105;
-    --c-faint: 148 163 184;
+    --c-line: 213 220 234;
+    --c-ink: 19 26 46;
+    --c-muted: 85 96 122;
+    --c-faint: 98 110 136;
 
-    --c-brand: 2 132 199;
-    --c-brand-soft: 224 242 254;
+    --c-brand: 200 32 42;
+    --c-brand-soft: 251 230 230;
     --c-brand-ink: 255 255 255;
+    --c-accent: 245 197 43;
+    --c-accent-ink: 19 26 46;
 
-    --c-ok: 22 163 74;
-    --c-warn: 202 138 4;
-    --c-danger: 220 38 38;
-    --c-info: 79 70 229;
+    --c-ok: 21 128 61;
+    --c-warn: 163 100 0;
+    --c-danger: 180 35 26;
+    --c-info: 44 76 156;
 
     color-scheme: light;
-  }
-
-  .dark {
-    --c-bg: 8 13 23;
-    --c-surface: 15 23 38;
-    --c-raised: 22 32 50;
-    --c-line: 39 52 74;
-    --c-ink: 236 243 255;
-    --c-muted: 160 176 200;
-    --c-faint: 111 130 158;
-
-    --c-brand: 56 189 248;
-    --c-brand-soft: 12 45 68;
-    --c-brand-ink: 6 20 34;
-
-    --c-ok: 52 211 153;
-    --c-warn: 250 204 21;
-    --c-danger: 248 113 113;
-    --c-info: 129 140 248;
-
-    color-scheme: dark;
   }
 
   * {
@@ -61,7 +45,13 @@
 
   body {
     @apply bg-bg text-ink font-sans antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'tnum';
+    font-variant-numeric: tabular-nums;
+  }
+
+  h1,
+  h2 {
+    @apply font-display;
+    letter-spacing: 0;
   }
 
   ::selection {
@@ -70,7 +60,7 @@
 
   /* foco visível e consistente em toda a aplicação */
   :focus-visible {
-    outline: 2px solid rgb(var(--c-brand));
+    outline: 3px solid rgb(var(--c-ink));
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -103,18 +93,22 @@
 
 @layer components {
   .card {
-    @apply rounded-2xl border border-line bg-surface shadow-card;
+    @apply rounded-2xl bg-surface;
   }
 
   .label {
-    @apply mb-1.5 block text-[13px] font-medium text-muted;
+    @apply mb-1.5 block text-[13.5px] font-semibold text-ink;
   }
 
   .field {
-    @apply h-11 w-full rounded-xl border border-line bg-raised px-3.5 text-[15px] text-ink
+    @apply h-11 w-full rounded-xl border bg-raised px-3 text-[15px] text-ink
            placeholder:text-faint transition-colors duration-150
-           hover:border-faint focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30
+           hover:border-faint focus:border-ink focus:outline-none focus:ring-2 focus:ring-ink/20
            disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .field {
+    border-color: #b9c2d6;
   }
 
   .field-sm {
@@ -123,14 +117,19 @@
 
   .btn {
     @apply inline-flex h-11 min-w-[44px] select-none items-center justify-center gap-2 rounded-xl px-4
-           text-[15px] font-semibold transition-all duration-150 active:scale-[.985]
+           text-[15px] font-semibold transition-colors duration-150 whitespace-nowrap
            disabled:pointer-events-none disabled:opacity-45;
   }
   .btn-primary {
-    @apply btn bg-brand text-brand-ink hover:brightness-110;
+    @apply btn bg-brand text-brand-ink hover:brightness-95;
+  }
+  /* Amarelo da marca: só no botão que FECHA a operação (entrar, finalizar venda). */
+  .btn-accent {
+    @apply btn h-14 rounded-xl bg-accent text-[18px] font-bold text-accent-ink hover:brightness-95;
   }
   .btn-ghost {
-    @apply btn border border-line bg-raised text-ink hover:border-faint hover:bg-line/40;
+    @apply btn border bg-raised text-ink hover:bg-bg;
+    border-color: #b9c2d6;
   }
   .btn-danger {
     @apply btn bg-danger text-white hover:brightness-110;
@@ -144,10 +143,10 @@
   }
 
   .th {
-    @apply whitespace-nowrap px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wider text-faint;
+    @apply whitespace-nowrap px-4 py-2.5 text-left text-[13px] font-semibold text-muted;
   }
   .td {
-    @apply whitespace-nowrap px-4 py-3 text-[14px] text-ink;
+    @apply whitespace-nowrap px-4 py-2.5 text-[14px] text-ink;
   }
   .tnum {
     font-variant-numeric: tabular-nums;
@@ -161,5 +160,23 @@
     @apply absolute inset-0 -translate-x-full;
     background: linear-gradient(90deg, transparent, rgb(var(--c-faint) / 0.18), transparent);
     animation: shimmer 1.4s infinite;
+  }
+}
+
+/* Impressão (relatórios de cartão etc.): só o conteúdo, sem menu nem botões. */
+@media print {
+  aside,
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body,
+  #root {
+    height: auto;
+    background: #fff;
+  }
+  main {
+    overflow: visible !important;
+    padding: 0 !important;
   }
 }

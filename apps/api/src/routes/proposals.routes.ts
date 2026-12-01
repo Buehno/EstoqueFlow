@@ -8,6 +8,7 @@ import { porExtensoEntreParenteses } from '../lib/extenso.js';
 import { gerarDocx, gerarPdf, gerarXlsx, nomeArquivo, type PropostaExport } from '../services/proposal-export.service.js';
 import { LOGO_PADRAO_BASE64 } from '../assets/logo-padrao.js';
 import { MODELOS_REAIS } from '../assets/modelos-reais.js';
+import { completarImagensDosModelos } from '../services/proposta-imagens.service.js';
 
 /** Data URI — cabe uma foto de produto já comprimida no navegador (~500KB decodificados). */
 const imageUrlSchema = z.string().max(700_000).regex(/^data:image\/(png|jpe?g|webp);base64,/).optional().nullable();
@@ -266,6 +267,7 @@ export default async function proposalRoutes(app: FastifyInstance) {
     const pulados: string[] = [];
     for (const modelo of MODELOS_REAIS) {
       if (existentes.has(modelo.name)) { pulados.push(modelo.name); continue; }
+      // (as fotos que faltarem num modelo já existente são completadas por completarImagensDosModelos)
       await prisma.proposalTemplate.create({
         data: {
           companyId,
@@ -292,7 +294,8 @@ export default async function proposalRoutes(app: FastifyInstance) {
       });
       criados.push(modelo.name);
     }
-    return { criados, pulados };
+    const fotos = await completarImagensDosModelos(companyId);
+    return { criados, pulados, fotosCompletadas: fotos.modelos + fotos.propostas };
   });
 
   app.delete('/proposal-templates/:id', { preHandler: requireCap('GERENCIAR_PROPOSTAS') }, async (req) => {

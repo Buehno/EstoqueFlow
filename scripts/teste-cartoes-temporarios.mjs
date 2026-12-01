@@ -1,0 +1,168 @@
+// Suite de 01/12/2026: (1) item temporário em estoque, (2) editar/excluir
+// produto só para quem tem EDITAR_PRODUTOS, (3) recebíveis de cartão.
+// Roda contra a API local num banco limpo.
+const BASE = process.env.BASE || 'http://localhost:8080/api';
+let passou = 0, falhou = 0;
+const falhas = [];
+async function req(method, path, body, token) {
+  const res = await fetch(`${BASE}${path}`, {
+    method,
+    headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  return { status: res.status, data };
+}
+function check(nome, cond, extra) {
+  if (cond) { passou++; console.log(`OK   ${nome}`); }
+  else { falhou++; falhas.push(nome); console.log(`FALHOU ${nome}`, extra !== undefined ? JSON.stringify(extra).slice(0, 400) : ''); }
+}
+async function pessoa(ownerTk, nome, role, overrides) {
+  const email = `${nome.toLowerCase()}@cart.local`;
+  const r = await req('POST', '/auth/users', { name: nome, email, password: 'provisoria123', role, permissionOverrides: overrides }, ownerTk);
+  if (r.status !== 200) throw new Error(`criar ${nome}: ${r.status} ${JSON.stringify(r.data)}`);
+  const t0 = (await req('POST', '/auth/login', { email, password: 'provisoria123' })).data.token;
+  const troca = await req('PATCH', '/auth/me/password', { current: 'provisoria123', next: 'senha12345' }, t0);
+  return { id: r.data.id, token: troca.data.token };
+}
+const perto = (a, b) => Math.abs(a - b) < 0.006;
+
+async function main() {
+  const reg = await req('POST', '/auth/register', { companyName: 'Cartoes Teste', name: 'Owner', email: 'owner@cart.local', password: 'senha12345' });
+  const owner = reg.data.token;
+  check('register', reg.status === 200 && owner, reg);
+  const deps = (await req('GET', '/warehouses', undefined, owner)).data;
+  const dep = deps[0].id;
+
+  // ───────────── 1. item temporário ─────────────
+  const efetivo = (await req('POST', '/products', { name: 'Tubo efetivo 22', minStock: 10 }, owner)).data;
+  const temp = (await req('POST', '/products', { name: 'Boiler temporario cliente', minStock: 10, temporary: true }, owner)).data;
+  check('produto nasce temporário quando marcado', temp.temporary === true && efetivo.temporary === false, temp);
+  await req('POST', '/movements/entrada', { productId: efetivo.id, warehouseId: dep, quantity: 2, unitCost: 5 }, owner);
+  await req('POST', '/movements/entrada', { productId: temp.id, warehouseId: dep, quantity: 3, unitCost: 100 }, owner);
+
+  const lista = (await req('GET', '/products?active=true', undefined, owner)).data;
+  check('lista devolve as duas contagens', lista.contagem?.efetivos === 1 && lista.contagem?.temporarios === 1, lista.contagem);
+  check('filtro temporary=true só traz temporários', (await req('GET', '/products?active=true&temporary=true', undefined, owner)).data.items.every((p) => p.temporary) );
+  check('filtro temporary=false só traz efetivos', (await req('GET', '/products?active=true&temporary=false', undefined, owner)).data.items.every((p) => !p.temporary));
+
+  const dash = (await req('GET', '/reports/dashboard', undefined, owner)).data;
+  check('painel: itens efetivos não contam o temporário', dash.produtosAtivos === 1, dash.produtosAtivos);
+  check('painel: contagem de temporários à parte', dash.temporarios?.produtos === 1 && dash.temporarios?.unidades === 3 && perto(dash.temporarios?.valor, 300), dash.temporarios);
+  check('painel: unidades e valor efetivos sem o temporário', dash.unidadesTotais === 2 && perto(dash.valorTotalEstoque, 10), { u: dash.unidadesTotais, v: dash.valorTotalEstoque });
+  check('painel: depósito mostra temporários separados', dash.depositos.find((d) => d.id === dep)?.temporarios === 1 && dash.depositos.find((d) => d.id === dep)?.skus === 1, dash.depositos);
+  check('painel: alerta de compra ignora o temporário', dash.alertas.alertaCompra === 1 && dash.alertas.lista.every((i) => i.productId !== temp.id), dash.alertas);
+
+  const compras = (await req('GET', '/reports/compras', undefined, owner));
+  const txt = JSON.stringify(compras.data);
+  check('relatório de compras: efetivo em alerta entra, temporário não', compras.status === 200 && txt.includes(efetivo.id) && !txt.includes(temp.id), compras.status);
+
+  const virou = await req('PATCH', `/products/${temp.id}`, { temporary: false }, owner);
+  check('desmarcar temporário devolve o item ao alerta', virou.status === 200 && JSON.stringify((await req('GET', '/reports/compras', undefined, owner)).data).includes(temp.id), virou.status);
+  await req('PATCH', `/products/${temp.id}`, { temporary: true }, owner);
+
+  // ───────────── 2. editar/excluir produto só com EDITAR_PRODUTOS ─────────────
+  const gestora = await pessoa(owner, 'Edneia', 'GESTOR');
+  const daniele = await pessoa(owner, 'Daniele', 'ADMINISTRADOR', { EDITAR_PRODUTOS: true });
+  const operadora = await pessoa(owner, 'Driele', 'OPERADOR');
+  const caps = async (t) => (await req('GET', '/auth/me', undefined, t)).data.user.caps;
+  check('gestora NÃO tem EDITAR_PRODUTOS de fábrica', !(await caps(gestora.token)).includes('EDITAR_PRODUTOS'));
+  check('Daniele tem EDITAR_PRODUTOS', (await caps(daniele.token)).includes('EDITAR_PRODUTOS'));
+  check('gestora não edita produto (403)', (await req('PATCH', `/products/${efetivo.id}`, { name: 'Outro nome' }, gestora.token)).status === 403);
+  check('gestora não exclui produto (403)', (await req('DELETE', `/products/${efetivo.id}`, undefined, gestora.token)).status === 403);
+  check('gestora não desativa produto (403)', (await req('POST', `/products/${efetivo.id}/remover`, {}, gestora.token)).status === 403);
+  check('operadora não edita produto (403)', (await req('PATCH', `/products/${efetivo.id}`, { name: 'X y z' }, operadora.token)).status === 403);
+  check('gestora continua CADASTRANDO produto novo', (await req('POST', '/products', { name: 'Produto da gestora' }, gestora.token)).status === 200);
+  check('gestora não liga EDITAR_PRODUTOS para outra pessoa', (await req('PATCH', `/auth/users/${operadora.id}`, { permissionOverrides: { EDITAR_PRODUTOS: true } }, gestora.token)).status === 409);
+  const ed = await req('PATCH', `/products/${efetivo.id}`, { name: 'Tubo efetivo 22 mm' }, daniele.token);
+  check('Daniele edita produto', ed.status === 200 && ed.data.name === 'Tubo efetivo 22 mm', ed);
+  const descartavel = (await req('POST', '/products', { name: 'Para excluir' }, owner)).data;
+  check('Daniele exclui produto', (await req('DELETE', `/products/${descartavel.id}`, undefined, daniele.token)).status === 200);
+  const bulk = await req('POST', '/products/bulk', { items: [{ sku: efetivo.sku, name: 'Nome trocado por importacao' }, { sku: 'NOVO-IMP-1', name: 'Novo por importacao' }] }, gestora.token);
+  check('importação de quem não edita: cria o novo, não altera o existente', bulk.status === 200 && bulk.data.criados === 1 && bulk.data.atualizados === 0 && bulk.data.ignorados === 1, bulk.data);
+
+  // ───────────── 3. recebíveis de cartão ─────────────
+  check('operadora não acessa cartões (403)', (await req('GET', '/cards/brands', undefined, operadora.token)).status === 403);
+  const pad = await req('POST', '/cards/brands/carregar-padrao', {}, owner);
+  check('carrega as 5 bandeiras da planilha', pad.status === 200 && pad.data.criadas === 5, pad.data);
+  check('carregar de novo não duplica', (await req('POST', '/cards/brands/carregar-padrao', {}, owner)).data.criadas === 0);
+  const bandeiras = (await req('GET', '/cards/brands', undefined, gestora.token)).data;
+  const master = bandeiras.find((b) => b.name === 'REDE MASTER');
+  const visa = bandeiras.find((b) => b.name === 'REDE VISA');
+  check('gestora lê bandeiras com taxas', master?.rates.length === 4 && master.rates.find((r) => r.type === '2 A 6').feePercent === 2.18, master);
+
+  // os exemplos da planilha (aba Lançamentos → Registro)
+  const lanca = (b) => req('POST', '/cards/sales', b, owner);
+  const deb = (await lanca({ saleDate: '2024-11-21', amount: 11, brandId: master.id, type: 'DÉBITO' })).data;
+  check('débito 21/11 R$ 11,00 → líquido 10,91, 1ª parcela 22/11', perto(deb.netAmount, 10.91) && deb.firstDueDate === '2024-11-22' && deb.installments === 1, deb);
+  const cred = (await lanca({ saleDate: '2024-11-19', amount: 230, brandId: master.id, type: 'CREDITO' })).data;
+  check('crédito 19/11 R$ 230,00 → líquido 226,25, 1ª parcela 21/11', perto(cred.netAmount, 226.25) && cred.firstDueDate === '2024-11-21', cred);
+  const parc = (await lanca({ saleDate: '2024-11-22', amount: 220, brandId: master.id, type: '2 A 6', installments: 2 })).data;
+  check('2 A 6 22/11 R$ 220,00 em 2× → líquido 215,20, parcela 107,60, 1ª em 22/12', perto(parc.netAmount, 215.2) && perto(parc.installmentAmount, 107.6) && parc.firstDueDate === '2024-12-22' && parc.feePercent === 2.18, parc);
+  const visa2 = (await lanca({ saleDate: '2024-11-23', amount: 250, brandId: visa.id, type: '2 A 6', installments: 2 })).data;
+  check('Visa 2 A 6 23/11 R$ 250,00 → líquido 244,28, parcela 122,14, 1ª em 23/12', perto(visa2.netAmount, 244.28) && perto(visa2.installmentAmount, 122.14) && visa2.firstDueDate === '2024-12-23', visa2);
+  const dez = (await lanca({ saleDate: '2024-03-05', amount: 10600, brandId: master.id, type: '7 A 12', installments: 10 })).data;
+  check('7 A 12 em 10× → 1ª parcela 30 dias depois', dez.firstDueDate === '2024-04-04' && dez.installments === 10, dez);
+  check('parcelas fora da faixa do tipo são recusadas', (await lanca({ saleDate: '2024-11-22', amount: 100, brandId: master.id, type: '2 A 6', installments: 9 })).status === 400);
+  check('tipo que a bandeira não tem é recusado', (await lanca({ saleDate: '2024-11-22', amount: 100, brandId: master.id, type: 'PIX' })).status === 400);
+  check('valor zero é recusado', [400, 422].includes((await lanca({ saleDate: '2024-11-22', amount: 0, brandId: master.id, type: 'DÉBITO' })).status));
+
+  // reajuste de taxa não muda o que já foi lançado
+  await req('PUT', `/cards/brands/${master.id}`, { rates: master.rates.map((r) => (r.type === 'DÉBITO' ? { ...r, feePercent: 5 } : r)) }, owner);
+  const reg2 = (await req('GET', `/cards/sales?brandId=${master.id}`, undefined, owner)).data;
+  check('reajuste não altera lançamento antigo', perto(reg2.items.find((l) => l.id === deb.id).netAmount, 10.91) && reg2.items.find((l) => l.id === deb.id).feePercent === 0.85, reg2.items.find((l) => l.id === deb.id));
+  check('registro soma vendas e líquido', reg2.total === 4 && perto(reg2.somaVendas, 11 + 230 + 220 + 10600), reg2);
+
+  // previsão: a venda em 10× de 05/03/2024 cai de abr/24 a jan/25
+  const prev = (await req('GET', '/cards/previsao?mesInicial=2024-04&meses=12', undefined, owner)).data;
+  const linhaDez = prev.linhas.find((l) => l.id === dez.id);
+  const mesesDez = Object.keys(linhaDez?.porMes ?? {}).sort();
+  check('previsão: 10 parcelas de abr/24 a jan/25', mesesDez.length === 10 && mesesDez[0] === '2024-04' && mesesDez[9] === '2025-01', mesesDez);
+  check('previsão: soma das parcelas = líquido da venda', perto(Object.values(linhaDez.porMes).reduce((a, v) => a + v, 0), dez.netAmount), linhaDez);
+  check('previsão: total de dez/24 = parcela 10× + 2 A 6 Master + 2 A 6 Visa', perto(prev.colunas.find((c) => c.mes === '2024-12').total, linhaDez.porMes['2024-12'] + 107.6 + 122.14), prev.colunas.find((c) => c.mes === '2024-12'));
+  check('previsão: rótulo do mês como na planilha', prev.colunas[0].rotulo === 'abr-24', prev.colunas[0]);
+
+  // resumo (relatórios e dashboards)
+  const res = (await req('GET', '/cards/resumo', undefined, owner)).data;
+  check('resumo: totais batem', res.totais.quantidade === 5 && perto(res.totais.bruto, 11311) && perto(res.totais.taxas, res.totais.bruto - res.totais.liquido), res.totais);
+  check('resumo: 1 parcela × 2+ parcelas', res.totais.umaParcela === 2 && res.totais.duasOuMais === 3, res.totais);
+  check('resumo: recebimentos por mês somam o líquido', perto(res.meses.reduce((a, m) => a + m.recebimentos, 0), res.totais.liquido), res.meses.length);
+  check('resumo: faixas de parcelas', perto(res.faixas.find((f) => f.rotulo === '2 a 3 Parcelas').bruto, 470) && perto(res.faixas.find((f) => f.rotulo === '7 a 12 parcelas').bruto, 10600), res.faixas);
+  check('resumo: por bandeira com % do total', res.bandeiras.length === 2 && perto(res.bandeiras.reduce((a, b) => a + b.pctBruto, 0), 100) , res.bandeiras.map((b) => [b.name, b.pctBruto]));
+  const soVisa = (await req('GET', `/cards/resumo?brandId=${visa.id}`, undefined, owner)).data;
+  check('resumo filtrado por bandeira', soVisa.totais.quantidade === 1 && perto(soVisa.totais.bruto, 250), soVisa.totais);
+
+  // detalhamento de recebimentos e simulação
+  const rec = (await req('GET', '/cards/recebimentos?from=2024-12-01&to=2024-12-31', undefined, owner)).data;
+  check('recebimentos de dez/24: 3 parcelas', rec.items.length === 3 && rec.items.some((p) => p.parcela === '9/10'), rec.items.map((p) => [p.data, p.parcela, p.valor]));
+  const sim = (await req('GET', '/cards/simulacao?data=2024-12-01&ate=2025-01-31&taxaMensal=3', undefined, owner)).data;
+  const esperado = rec.items.reduce((a, p) => a + p.valor * (0.03 / 30) * ((new Date(p.data) - new Date('2024-12-01')) / 86400000), 0);
+  check('simulação: valor − custo = líquido', sim.parcelas === 6 && perto(sim.valor - sim.desconto, sim.liquido) && sim.desconto > esperado, sim);
+  check('simulação: data limite antes da data é recusada', (await req('GET', '/cards/simulacao?data=2024-12-01&ate=2024-11-01&taxaMensal=3', undefined, owner)).status === 400);
+
+  // importação da planilha
+  const imp = await req('POST', '/cards/sales/importar', { linhas: [
+    { saleDate: '2024-11-22', amount: 74, brand: 'rede visa', type: 'débito' },
+    { saleDate: '2024-11-22', amount: 160, brand: 'PIX', type: 'PIX' },
+    { saleDate: '2024-11-22', amount: 50, brand: 'BANDEIRA QUE NAO EXISTE', type: 'CREDITO' },
+  ] }, owner);
+  check('importação: 2 entram, 1 recusada com motivo', imp.data.importadas === 2 && imp.data.recusadas.length === 1 && imp.data.recusadas[0].linha === 3, imp.data);
+  const pix = (await req('GET', '/cards/sales?from=2024-11-22&to=2024-11-22', undefined, owner)).data.items.find((l) => l.brandName === 'PIX');
+  check('PIX: taxa 0, líquido = valor, recebe no dia', pix && perto(pix.netAmount, 160) && pix.firstDueDate === '2024-11-22', pix);
+
+  // editar / excluir lançamento e bandeira
+  const edit = await req('PUT', `/cards/sales/${cred.id}`, { saleDate: '2024-11-19', amount: 300, brandId: visa.id, type: 'CREDITO' }, owner);
+  check('editar lançamento recalcula com a taxa da nova bandeira', edit.status === 200 && edit.data.brandName === 'REDE VISA' && perto(edit.data.netAmount, 300 * (1 - 0.0189)), edit.data);
+  check('excluir lançamento', (await req('DELETE', `/cards/sales/${deb.id}`, undefined, owner)).status === 200);
+  const exMaster = (await req('DELETE', `/cards/brands/${master.id}`, undefined, owner)).data;
+  check('bandeira com lançamentos é só desativada', exMaster.desativada === true && (await req('GET', '/cards/brands', undefined, owner)).data.find((b) => b.id === master.id).active === false, exMaster);
+  const elo = bandeiras.find((b) => b.name === 'REDE ELO');
+  check('bandeira sem lançamentos é excluída', (await req('DELETE', `/cards/brands/${elo.id}`, undefined, owner)).data.desativada === false && !(await req('GET', '/cards/brands', undefined, owner)).data.some((b) => b.id === elo.id));
+  check('bandeira com nome repetido é recusada (409)', (await req('POST', '/cards/brands', { name: 'rede visa', rates: [{ type: 'DÉBITO', feePercent: 1, settlementDays: 1 }] }, owner)).status === 409);
+
+  console.log(`\n${passou} passaram, ${falhou} falharam`);
+  if (falhas.length) { console.log('Falhas:', falhas); process.exit(1); }
+}
+main().catch((e) => { console.error(e); process.exit(1); });

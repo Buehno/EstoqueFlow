@@ -19,6 +19,7 @@ import Compras from './pages/Compras';
 import CompraDetalhe from './pages/CompraDetalhe';
 import Integracoes from './pages/Integracoes';
 import Equipe from './pages/Equipe';
+import Cartoes from './pages/Cartoes';
 import Propostas from './pages/Propostas';
 import PropostaEditor from './pages/PropostaEditor';
 
@@ -58,7 +59,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="grid h-full place-items-center">
-        <Spinner label="Abrindo o EstoqueFlow…" />
+        <Spinner label="Abrindo o sistema…" />
       </div>
     );
   }
@@ -72,7 +73,7 @@ export default function App() {
           {/* A operação começa no balcão: é a primeira tela depois do login. */}
           <Route index element={<Navigate to={primeiraRota(pode)} replace />} />
           <Route path="painel" element={<Pode caps={['VER_RELATORIO_RESUMIDO', 'VER_RELATORIO_COMPLETO', 'VER_ALERTAS']}><Dashboard /></Pode>} />
-          <Route path="produtos" element={<Pode caps={['GERENCIAR_CADASTROS', 'MOVIMENTAR_ESTOQUE', 'GERENCIAR_PROPOSTAS']}><Produtos /></Pode>} />
+          <Route path="produtos" element={<Pode caps={['GERENCIAR_CADASTROS', 'EDITAR_PRODUTOS', 'MOVIMENTAR_ESTOQUE', 'GERENCIAR_PROPOSTAS']}><Produtos /></Pode>} />
           <Route path="depositos" element={<Pode caps={['MOVIMENTAR_ESTOQUE', 'GERENCIAR_INVENTARIO', 'VER_RELATORIO_COMPLETO']}><Depositos /></Pode>} />
           <Route path="movimentacoes" element={<Pode caps={['MOVIMENTAR_ESTOQUE', 'VER_RELATORIO_COMPLETO']}><Movimentacoes /></Pode>} />
           <Route path="movimentacoes/:tipo" element={<Pode caps={['MOVIMENTAR_ESTOQUE']}><Movimentar /></Pode>} />
@@ -84,6 +85,7 @@ export default function App() {
           <Route path="compras" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><Compras /></Pode>} />
           <Route path="compras/:id" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><CompraDetalhe /></Pode>} />
           <Route path="integracoes" element={<Pode caps={['GERENCIAR_REGRAS_ALERTA']}><Integracoes /></Pode>} />
+          <Route path="cartoes" element={<Pode caps={['GERENCIAR_CARTOES']}><Cartoes /></Pode>} />
           <Route path="equipe" element={<Pode caps={['GERENCIAR_EQUIPE']}><Equipe /></Pode>} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

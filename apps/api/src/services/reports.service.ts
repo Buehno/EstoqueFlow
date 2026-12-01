@@ -7,14 +7,16 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 export async function dashboard(companyId: string) {
   const hoje = startOfDay();
 
-  const [warehouses, stockRows, produtosAtivos, vendasHoje, vendas30, movs7, ultimasMov] =
+  const [warehouses, stockRowsTodos, produtosAtivos, produtosTemporarios, vendasHoje, vendas30, movs7, ultimasMov] =
     await Promise.all([
       prisma.warehouse.findMany({ where: { companyId, active: true }, orderBy: { code: 'asc' } }),
       prisma.stockItem.findMany({
         where: { product: { companyId, active: true } },
         include: { product: true, warehouse: true },
       }),
-      prisma.product.count({ where: { companyId, active: true } }),
+      // Itens EFETIVOS × TEMPORÁRIOS: contagens separadas (01/12/2026).
+      prisma.product.count({ where: { companyId, active: true, temporary: false } }),
+      prisma.product.count({ where: { companyId, active: true, temporary: true } }),
       prisma.sale.aggregate({
         where: { companyId, status: 'FINALIZADA', createdAt: { gte: hoje } },
         _sum: { total: true, costTotal: true },
@@ -38,9 +40,21 @@ export async function dashboard(companyId: string) {
       }),
     ]);
 
+  // Temporário não conta como item efetivo nem dispara compra.
+  const stockRows = stockRowsTodos.filter((s) => !s.product.temporary);
+  const stockTemporarios = stockRowsTodos.filter((s) => s.product.temporary);
+  const temporarios = {
+    produtos: produtosTemporarios,
+    unidades: stockTemporarios.reduce((a, r) => a + Number(r.quantity), 0),
+    valor: stockTemporarios.reduce((a, r) => a + Number(r.quantity) * Number(r.avgCost), 0),
+  };
+
   const porDeposito = warehouses.map((w) => {
     const rows = stockRows.filter((s) => s.warehouseId === w.id);
+    const temp = stockTemporarios.filter((s) => s.warehouseId === w.id);
     return {
+      temporarios: temp.filter((r) => Number(r.quantity) > 0).length,
+      unidadesTemporarias: temp.reduce((a, r) => a + Number(r.quantity), 0),
       id: w.id,
       code: w.code,
       name: w.name,
@@ -101,7 +115,9 @@ export async function dashboard(companyId: string) {
   return {
     valorTotalEstoque: stockRows.reduce((a, r) => a + Number(r.quantity) * Number(r.avgCost), 0),
     unidadesTotais: stockRows.reduce((a, r) => a + Number(r.quantity), 0),
+    /** Itens EFETIVOS (temporários ficam em `temporarios`). */
     produtosAtivos,
+    temporarios,
     depositos: porDeposito,
     alertas: {
       /** Quantos disparam compra agora (total <= 50% do sugerido). */
