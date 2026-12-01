@@ -115,6 +115,15 @@ async function main() {
   const cf2 = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
   check('carregar de novo não duplica, não troca foto nem descrição', cf2.criados.length === 0 && cf2.comFotoNova.length === 0 && cf2.comDescricaoNova.length === 0 && cf2.jaTinham.length === 16, { c: cf2.criados?.length, j: cf2.jaTinham?.length, d: cf2.comDescricaoNova });
   check('descrição digitada pela loja não é sobrescrita', (await req('GET', '/products/search?q=inova%2015&comSaldo=true&take=5', undefined, owner)).data.items.find((p) => p.id === inova.id)?.description === 'texto digitado pela loja');
+  // descrição completa (linha por linha, como nas propostas) e troca do resumo antigo
+  const boilerSolis = reserv.find((p) => p.name === 'RESERVATÓRIO TIPO BOILER - SOLIS')?.description ?? '';
+  check('boiler Solis vem com o texto completo da proposta (tópicos e garantia)', boilerSolis.split('\n').length >= 10 && boilerSolis.includes('- Pressão de Trabalho: 60 m.c.a.') && boilerSolis.includes('Garantia de fábrica de 05 anos, conforme os termos da fabricante'), boilerSolis.split('\n').length);
+  const coletor = (await req('GET', '/products?active=true&search=COLETOR%20SOLAR', undefined, owner)).data.items.find((p) => /BANHO/.test(p.name));
+  const RESUMO_ANTIGO = 'Coletor solar de 2,00 x 1,00m – vidro temperado, silicone neutro resistente a UV, placa absorvedora patenteada com 8 tubos. Classificação A no INMETRO – PME: 171,4 kWh/mês, Eficiência Energética Média: 61,64%. Garantia de fábrica de 10 anos.';
+  await req('PATCH', `/products/${coletor.id}`, { description: RESUMO_ANTIGO }, daniele.token);
+  const cf3 = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
+  const coletorDepois = (await req('GET', '/products/search?q=coletor%20solar%20banho&comSaldo=true&take=5', undefined, owner)).data.items.find((p) => p.id === coletor.id)?.description ?? '';
+  check('quem estava com o resumo antigo da carga recebe o texto completo (e só ele)', cf3.comDescricaoNova.length === 1 && coletorDepois.startsWith('Coletor solar de 2.00 x 1.00:') && coletorDepois.includes('- Placa absorvedora patenteada, dotada de 8 tubos'), { d: cf3.comDescricaoNova, t: coletorDepois.slice(0, 60) });
   const cinza = (await req('GET', '/products?active=true&search=SYLLENT%20CINZA', undefined, owner)).data.items[0];
   check('Syllent Cinza (outra bomba) fica sem foto', cinza.temImagem === false, cinza.name);
   const depoisFotos = (await req('GET', '/reports/dashboard', undefined, owner)).data;

@@ -672,8 +672,11 @@ export default async function catalogRoutes(app: FastifyInstance) {
         : ativos.filter((p) => norm(p.name) === norm(foto.nome));
       if (alvos.length) {
         for (const p of alvos) {
-          // Nunca troca o que alguém já cadastrou: só preenche foto e descrição que estão vazias.
-          const descricao = p.description?.trim() ? null : descricaoDe(foto, p.name);
+          // Nunca troca o que alguém já cadastrou: só preenche foto e descrição que estão vazias —
+          // ou troca o resumo que a própria carga gravava antes pelo texto completo da proposta.
+          const atual = p.description?.trim() ?? '';
+          const eResumoDaCarga = !!foto.descricaoAntiga && atual === foto.descricaoAntiga.trim();
+          const descricao = !atual || eResumoDaCarga ? descricaoDe(foto, p.name) : null;
           if (p.imageUrl) jaTinham.push(p.name); else comFotoNova.push(p.name);
           if (descricao) comDescricaoNova.push(p.name);
           else if (!p.description?.trim()) semDescricao.push(p.name);
