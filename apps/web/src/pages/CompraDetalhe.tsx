@@ -19,9 +19,7 @@ export default function CompraDetalhe() {
   const [fornecedores, setFornecedores] = useState<Fornecedor[]>([]);
   const [depositos, setDepositos] = useState<Warehouse[]>([]);
   const [modal, setModal] = useState<'comprada' | 'cancelar' | 'excluir' | null>(null);
-  const [darEntrada, setDarEntrada] = useState(true);
   const [deposito, setDeposito] = useState('');
-  const [documento, setDocumento] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const toast = useToast();
   const nav = useNavigate();
@@ -59,7 +57,7 @@ export default function CompraDetalhe() {
       if (status === 'COMPRADA') {
         toast({
           kind: 'ok', title: 'Lista marcada como comprada',
-          body: extra.darEntrada ? `${r.entradasLancadas} entrada(s) no estoque${r.itensSemEntrada?.length ? ` · sem entrada: ${r.itensSemEntrada.join(', ')}` : ''}` : 'Sem entrada no estoque — lance pela tela de Entrada quando a mercadoria chegar.',
+          body: 'O estoque não foi alterado. A entrada é lançada na tela Entrada quando o pedido físico chegar.',
         });
       }
       return r;
@@ -71,7 +69,7 @@ export default function CompraDetalhe() {
   const linhaTempo: { quando: string; texto: string }[] = [
     { quando: l.createdAt, texto: `Montada por ${l.createdByName}` },
     ...(l.orderedAt ? [{ quando: l.orderedAt, texto: `Pedida ao fornecedor por ${l.orderedByName}` }] : []),
-    ...(l.boughtAt ? [{ quando: l.boughtAt, texto: `Comprada (mercadoria recebida) por ${l.boughtByName}${l.stockedAt ? ` · entrada no estoque em ${depositos.find((d) => d.id === l.stockedWarehouseId)?.code ?? 'depósito'}` : ' · sem entrada no estoque'}` }] : []),
+    ...(l.boughtAt ? [{ quando: l.boughtAt, texto: `Comprada por ${l.boughtByName}${l.stockedAt ? ` · entrada no estoque em ${depositos.find((d) => d.id === l.stockedWarehouseId)?.code ?? 'depósito'}` : ' · estoque não alterado: a entrada é lançada na tela Entrada quando o pedido chegar'}` }] : []),
     ...(l.canceledAt ? [{ quando: l.canceledAt, texto: `Cancelada por ${l.canceledByName}` }] : []),
   ];
 
@@ -197,35 +195,18 @@ export default function CompraDetalhe() {
         </div>
       </div>
 
+      {/* 01/12/2026: marcar como comprada NÃO mexe no estoque. A entrada é lançada
+          por quem recebe o pedido físico, na tela Entrada. */}
       <Modal open={modal === 'comprada'} onClose={() => setModal(null)} title={`Marcar ${numero} como comprada`}>
         <div className="space-y-4">
-          <p className="text-[14px] leading-relaxed text-muted">A mercadoria chegou. Os {l.items.length} item(ns) somam <b className="text-ink">{brl(l.total)}</b>.</p>
-          {podeEntrada ? (
-            <>
-              <label className="flex items-start gap-2.5 text-[14px]">
-                <input type="checkbox" checked={darEntrada} onChange={(e) => setDarEntrada(e.target.checked)} className="mt-0.5 h-4 w-4" />
-                <span>Dar entrada no estoque agora <span className="block text-[12.5px] text-muted">Uma entrada por item cadastrado, com o custo da lista e o número dela no histórico. Desmarque se alguém já lançou a nota.</span></span>
-              </label>
-              {darEntrada && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block">
-                    <span className="label">Depósito que recebe</span>
-                    <select value={deposito} onChange={(e) => setDeposito(e.target.value)} className="field">
-                      {depositos.map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}
-                    </select>
-                  </label>
-                  <label className="block">
-                    <span className="label">Nota / documento</span>
-                    <input value={documento} onChange={(e) => setDocumento(e.target.value)} className="field" placeholder="NF 1234" maxLength={120} />
-                  </label>
-                </div>
-              )}
-            </>
-          ) : <p className="rounded-lg bg-line/40 px-3 py-2 text-[13px] text-muted">Você não tem a permissão de movimentar estoque: a lista fica como comprada e a entrada precisa ser lançada por alguém do estoque.</p>}
+          <p className="text-[14px] leading-relaxed text-muted">Os {l.items.length} item(ns) somam <b className="text-ink">{brl(l.total)}</b>.</p>
+          <p className="rounded-xl bg-bg px-3.5 py-3 text-[14px] leading-relaxed">
+            <b>O estoque não muda.</b> A lista só fica registrada como comprada. A entrada dos produtos é lançada na tela Entrada por quem receber o pedido físico.
+          </p>
           <div className="flex justify-end gap-2">
             <button onClick={() => setModal(null)} className="btn-ghost">Voltar</button>
-            <button onClick={() => mudarStatus('COMPRADA', { darEntrada: podeEntrada && darEntrada, warehouseId: podeEntrada && darEntrada ? deposito : null, documento: documento || null })} disabled={ocupado || (podeEntrada && darEntrada && !deposito)} className="btn-primary">
-              {ocupado ? 'Gravando…' : podeEntrada && darEntrada ? 'Comprada + entrada no estoque' : 'Marcar como comprada'}
+            <button onClick={() => mudarStatus('COMPRADA', { darEntrada: false })} disabled={ocupado} className="btn-primary">
+              {ocupado ? 'Gravando…' : 'Marcar como comprada'}
             </button>
           </div>
         </div>

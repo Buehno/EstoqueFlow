@@ -48,7 +48,7 @@ export default function Compras() {
         <div>
           <h1 className="text-[30px] font-bold">Compras</h1>
           <p className="mt-1 text-muted">
-            Listas salvas a partir da lista de compra, do pedido até a mercadoria chegar. {ps.PEDIDA.listas > 0 && <>Aguardando chegar: <b className="tnum">{brl(ps.PEDIDA.valor)}</b> em {ps.PEDIDA.listas} pedido(s).</>}
+            Listas salvas a partir da lista de compra, do pedido até a compra fechada. Comprada não mexe no estoque: a entrada é de quem recebe o pedido. {ps.PEDIDA.listas > 0 && <>Pedidas e ainda não compradas: <b className="tnum">{brl(ps.PEDIDA.valor)}</b> em {ps.PEDIDA.listas} pedido(s).</>}
           </p>
         </div>
         <button onClick={() => setNova(true)} className="btn-primary gap-2">

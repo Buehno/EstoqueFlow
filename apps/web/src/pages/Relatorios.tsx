@@ -362,7 +362,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
               </p>
             )}
             <p className="mt-3 text-[12.5px] text-faint">
-              <b>Adicionar</b> leva o item para o carrinho ao lado com a quantidade que falta; o carrinho vira uma lista de compra salva, com status até a mercadoria chegar. <b>Extrair relatório</b> (no topo) baixa a lista em Excel, PDF ou CSV, respeitando o filtro Peças/Equipamentos. O que é peça ou equipamento vem da categoria — ajuste em Produtos → Categorias.
+              <b>Adicionar</b> leva o item para o carrinho ao lado com a quantidade que falta; o carrinho vira uma lista de compra salva, com status até a compra ser fechada (marcar como comprada não mexe no estoque). <b>Extrair relatório</b> (no topo) baixa a lista em Excel, PDF ou CSV, respeitando o filtro Peças/Equipamentos. O que é peça ou equipamento vem da categoria — ajuste em Produtos → Categorias.
             </p>
           </Card>
           <Card
