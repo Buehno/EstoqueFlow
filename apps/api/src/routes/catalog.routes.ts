@@ -654,29 +654,44 @@ export default async function catalogRoutes(app: FastifyInstance) {
   app.post('/products/carregar-fotos-equipamentos', { preHandler: requireCap('EDITAR_PRODUTOS') }, async (req) => {
     const companyId = req.user!.companyId;
     const norm = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    const ativos = await prisma.product.findMany({ where: { companyId, active: true }, select: { id: true, name: true, sku: true, imageUrl: true } });
+    const ativos = await prisma.product.findMany({ where: { companyId, active: true }, select: { id: true, name: true, sku: true, imageUrl: true, description: true } });
     const criados: string[] = [];
     const comFotoNova: string[] = [];
     const jaTinham: string[] = [];
+    const comDescricaoNova: string[] = [];
+    const semDescricao: string[] = [];
+    /** "SYLLENT PISCINA 3/4 CV" → "Bomba com pré filtro de 3/4 CV – Syllent" (o texto das propostas da loja). */
+    const descricaoDe = (foto: (typeof FOTOS_EQUIPAMENTOS)[number], nomeProduto: string): string | null => {
+      if (foto.descricao) return foto.descricao;
+      const cv = /([\d.,/]+)\s*CV/i.exec(nomeProduto);
+      return foto.existentes && cv ? `Bomba com pré filtro de ${cv[1]} CV – Syllent` : null;
+    };
     for (const foto of FOTOS_EQUIPAMENTOS) {
       const alvos = foto.existentes
         ? ativos.filter((p) => foto.existentes!.test(p.name))
         : ativos.filter((p) => norm(p.name) === norm(foto.nome));
       if (alvos.length) {
         for (const p of alvos) {
-          if (p.imageUrl) { jaTinham.push(p.name); continue; }
-          await prisma.product.update({ where: { id: p.id }, data: { imageUrl: foto.imageUrl } });
-          comFotoNova.push(p.name);
+          // Nunca troca o que alguém já cadastrou: só preenche foto e descrição que estão vazias.
+          const descricao = p.description?.trim() ? null : descricaoDe(foto, p.name);
+          if (p.imageUrl) jaTinham.push(p.name); else comFotoNova.push(p.name);
+          if (descricao) comDescricaoNova.push(p.name);
+          else if (!p.description?.trim()) semDescricao.push(p.name);
+          if (!p.imageUrl || descricao) {
+            await prisma.product.update({ where: { id: p.id }, data: { ...(p.imageUrl ? {} : { imageUrl: foto.imageUrl }), ...(descricao ? { description: descricao } : {}) } });
+          }
         }
         continue;
       }
       if (foto.existentes) continue; // foto só para produtos existentes: não cria nada
       const sku = await gerarSku(companyId, null);
-      const campos = { name: foto.nome, sku, unit: 'UN', onDemand: true, imageUrl: foto.imageUrl };
+      const descricao = descricaoDe(foto, foto.nome);
+      const campos = { name: foto.nome, sku, unit: 'UN', onDemand: true, imageUrl: foto.imageUrl, ...(descricao ? { description: descricao } : {}) };
       await prisma.product.create({ data: { ...campos, companyId, searchText: montarSearchText(campos) } });
       criados.push(foto.nome);
+      if (descricao) comDescricaoNova.push(foto.nome); else semDescricao.push(foto.nome);
     }
-    return { criados, comFotoNova, jaTinham, total: FOTOS_EQUIPAMENTOS.length };
+    return { criados, comFotoNova, jaTinham, comDescricaoNova, semDescricao, total: FOTOS_EQUIPAMENTOS.length };
   });
 
   /** A foto de um produto (fora da lista, que não a carrega). */

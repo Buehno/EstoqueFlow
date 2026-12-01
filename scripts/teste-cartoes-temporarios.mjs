@@ -103,10 +103,18 @@ async function main() {
   check('gestora não carrega as fotos (403)', (await req('POST', '/products/carregar-fotos-equipamentos', {}, gestora.token)).status === 403);
   const cf = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
   check('carregar fotos: 14 equipamentos novos + foto nas 2 Syllent Piscina existentes', cf.criados.length === 14 && cf.comFotoNova.length === 2 && cf.total === 15, { c: cf.criados?.length, f: cf.comFotoNova });
-  const cf2 = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
-  check('carregar de novo não duplica nem troca foto', cf2.criados.length === 0 && cf2.comFotoNova.length === 0 && cf2.jaTinham.length === 16, { c: cf2.criados?.length, j: cf2.jaTinham?.length });
   const reserv = (await req('GET', '/products/search?q=reservatorio%20solis&comSaldo=true&take=8', undefined, gestora.token)).data.items;
+  check('carga traz a descrição técnica do boiler Solis (texto das propostas da loja)', reserv.find((p) => p.name === 'RESERVATÓRIO TIPO BOILER - SOLIS')?.description?.startsWith('Reservatório solar tipo boiler Alta Pressão – 400 Litros'), reserv.map((p) => p.description));
+  check('carga: 9 com descrição (7 dos modelos + 2 Syllent Piscina), 7 sem', cf.comDescricaoNova.length === 9 && cf.semDescricao.length === 7, { com: cf.comDescricaoNova?.length, sem: cf.semDescricao });
+  const syl = (await req('GET', '/products/search?q=syllent%20piscina%201%2F2&take=5', undefined, owner)).data.items.find((p) => p.name === 'SYLLENT PISCINA 1/2 CV');
+  check('Syllent Piscina 1/2 CV ganha "Bomba com pré filtro de 1/2 CV – Syllent"', syl?.description === 'Bomba com pré filtro de 1/2 CV – Syllent', syl?.description);
+  // quem já tinha clicado antes das descrições: clicar de novo só completa o que falta
+  const inova = (await req('GET', '/products?active=true&search=INOVA%2015', undefined, owner)).data.items[0];
+  await req('PATCH', `/products/${inova.id}`, { description: 'texto digitado pela loja' }, daniele.token);
   check('/peça "reservatório solis" acha o boiler Solis com foto, sob encomenda', reserv.some((p) => p.name === 'RESERVATÓRIO TIPO BOILER - SOLIS' && p.imageUrl?.startsWith('data:image/jpeg') && p.onDemand), reserv.map((p) => p.name));
+  const cf2 = (await req('POST', '/products/carregar-fotos-equipamentos', {}, daniele.token)).data;
+  check('carregar de novo não duplica, não troca foto nem descrição', cf2.criados.length === 0 && cf2.comFotoNova.length === 0 && cf2.comDescricaoNova.length === 0 && cf2.jaTinham.length === 16, { c: cf2.criados?.length, j: cf2.jaTinham?.length, d: cf2.comDescricaoNova });
+  check('descrição digitada pela loja não é sobrescrita', (await req('GET', '/products/search?q=inova%2015&comSaldo=true&take=5', undefined, owner)).data.items.find((p) => p.id === inova.id)?.description === 'texto digitado pela loja');
   const cinza = (await req('GET', '/products?active=true&search=SYLLENT%20CINZA', undefined, owner)).data.items[0];
   check('Syllent Cinza (outra bomba) fica sem foto', cinza.temImagem === false, cinza.name);
   const depoisFotos = (await req('GET', '/reports/dashboard', undefined, owner)).data;

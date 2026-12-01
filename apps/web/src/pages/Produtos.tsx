@@ -146,11 +146,12 @@ export default function Produtos() {
 
   const carregarFotos = async () => {
     try {
-      const r = await api.post<{ criados: string[]; comFotoNova: string[]; jaTinham: string[] }>('/products/carregar-fotos-equipamentos', {});
+      const r = await api.post<{ criados: string[]; comFotoNova: string[]; jaTinham: string[]; comDescricaoNova: string[]; semDescricao: string[] }>('/products/carregar-fotos-equipamentos', {});
+      const mudou = r.criados.length + r.comFotoNova.length + r.comDescricaoNova.length;
       toast({
         kind: 'ok',
-        title: r.criados.length + r.comFotoNova.length ? 'Fotos dos equipamentos carregadas' : 'As fotos já estavam carregadas',
-        body: `${r.comFotoNova.length} produto(s) existente(s) receberam foto · ${r.criados.length} equipamento(s) novo(s) criado(s) como sob encomenda, sem preço.`,
+        title: mudou ? 'Fotos e descrições dos equipamentos carregadas' : 'Fotos e descrições já estavam carregadas',
+        body: `${r.comFotoNova.length + r.criados.length} foto(s) nova(s) · ${r.comDescricaoNova.length} descrição(ões) nova(s) · ${r.criados.length} equipamento(s) criado(s)${r.semDescricao.length ? ` · ainda sem descrição: ${r.semDescricao.length}` : ''}.`,
       });
       void load(search);
     } catch (err) { toast({ kind: 'err', title: 'Não foi possível carregar as fotos', body: err instanceof ApiError ? err.message : undefined }); }
@@ -348,7 +349,7 @@ export default function Produtos() {
             </button>
           )}
             <button onClick={() => void carregarFotos()} className="btn-ghost gap-2" title="Põe a foto nos equipamentos (boilers, coletores, aquecedores, trocadores, bombas) para o /peça da proposta">
-              <ImagePlus size={15} /> Carregar fotos dos equipamentos
+              <ImagePlus size={15} /> Carregar fotos e descrições dos equipamentos
             </button>
             {(
             <button onClick={() => void carregarTabelasFornecedores()} disabled={carregandoTabelas} className="btn-ghost gap-2" title="SOLIS, SYLLENT, INOVA, THOLZ (e SODRAMAR 2015/2016, desatualizada): cria ou atualiza os produtos com preço parcelado e à vista">
