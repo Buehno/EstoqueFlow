@@ -107,6 +107,26 @@ async function main() {
   const capsVend = await capsDe(vend.token);
   check('papel antigo VENDEDOR: balcão + propostas', capsVend.length === 2 && capsVend.includes('VENDER_BALCAO'), capsVend);
 
+  // ── propostas: cancelar e apagar ─────────────────────────────────
+  const nova = async (tk, cliente) => (await req('POST', '/proposals', { clientName: cliente, scopeTitle: 'Teste cancelar/apagar' }, tk)).data;
+  const daVend = await nova(vend.token, 'Cliente da vendedora');
+  const doDono = await nova(owner, 'Cliente do dono');
+  const canc = await req('POST', `/proposals/${daVend.id}/status`, { status: 'CANCELADA', message: 'Cliente desistiu' }, vend.token);
+  check('vendedora cancela a proposta e o motivo fica gravado', canc.status === 200 && canc.data.status === 'CANCELADA' && canc.data.lostReason === 'Cliente desistiu', canc.data?.lostReason);
+  check('proposta cancelada trava a edição', (await req('PUT', `/proposals/${daVend.id}/itens`, { items: [] }, vend.token)).status === 422);
+  const reat = await req('POST', `/proposals/${daVend.id}/status`, { status: 'RASCUNHO', message: 'Proposta reativada' }, vend.token);
+  check('reativar volta para rascunho e limpa o motivo', reat.data.status === 'RASCUNHO' && reat.data.lostReason === null, reat.data?.lostReason);
+  const listaVend = (await req('GET', '/proposals', undefined, vend.token)).data.items;
+  check('lista diz o que a vendedora pode apagar: a dela sim, a do dono não', listaVend.find((p) => p.id === daVend.id)?.podeApagar === true && listaVend.find((p) => p.id === doDono.id)?.podeApagar === false, listaVend.map((p) => p.podeApagar));
+  check('vendedora NÃO apaga proposta de outra pessoa (403)', (await req('DELETE', `/proposals/${doDono.id}`, undefined, vend.token)).status === 403);
+  await req('POST', `/proposals/${daVend.id}/status`, { status: 'ACEITA' }, vend.token);
+  check('vendedora NÃO apaga proposta aceita (403), mas pode cancelar', (await req('DELETE', `/proposals/${daVend.id}`, undefined, vend.token)).status === 403
+    && (await req('POST', `/proposals/${daVend.id}/status`, { status: 'CANCELADA', message: 'Venda caiu' }, vend.token)).status === 200);
+  check('vendedora apaga a própria proposta (cancelada)', (await req('DELETE', `/proposals/${daVend.id}`, undefined, vend.token)).status === 200
+    && (await req('GET', `/proposals/${daVend.id}`, undefined, owner)).status === 404);
+  check('operadora (sem propostas) não apaga (403)', (await req('DELETE', `/proposals/${doDono.id}`, undefined, oper.token)).status === 403);
+  check('gestora apaga qualquer proposta', (await req('DELETE', `/proposals/${doDono.id}`, undefined, gestora.token)).status === 200);
+
   // ── desativar derruba na hora ────────────────────────────────────
   await req('PATCH', `/auth/users/${oper.id}`, { active: false }, owner);
   check('pessoa desativada perde o acesso mesmo com token válido', (await req('GET', '/auth/me', undefined, oper.token)).status === 401);

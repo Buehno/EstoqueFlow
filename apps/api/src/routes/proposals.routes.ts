@@ -2,8 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { Prisma, type ProposalStatus } from '@prisma/client';
 import { prisma, nextNumber } from '../lib/prisma.js';
-import { authenticate, requireRole, requireCap, CAN_MANAGE } from '../lib/auth.js';
-import { badRequest, conflict, notFound, unprocessable } from '../lib/errors.js';
+import { authenticate, requireRole, requireCap, temCap, CAN_MANAGE, type AuthUser } from '../lib/auth.js';
+import { badRequest, conflict, forbidden, notFound, unprocessable } from '../lib/errors.js';
 import { porExtensoEntreParenteses } from '../lib/extenso.js';
 import { gerarDocx, gerarPdf, gerarXlsx, nomeArquivo, type PropostaExport } from '../services/proposal-export.service.js';
 import { LOGO_PADRAO_BASE64 } from '../assets/logo-padrao.js';
@@ -140,6 +140,17 @@ function serializar(p: any) {
         : i.product,
     })),
   };
+}
+
+/**
+ * Quem pode APAGAR uma proposta (some de vez, com itens e histórico):
+ * dono/gestor/admin apagam qualquer uma; quem monta propostas apaga só as
+ * próprias, e nunca uma já aceita (venda fechada: para essa, o caminho é cancelar).
+ */
+function podeApagar(user: AuthUser | undefined, p: { userId: string | null; status: ProposalStatus }): boolean {
+  if (!user) return false;
+  if (CAN_MANAGE.includes(user.role)) return true;
+  return temCap(user, 'GERENCIAR_PROPOSTAS') && p.userId === user.id && p.status !== 'ACEITA';
 }
 
 export default async function proposalRoutes(app: FastifyInstance) {
@@ -439,6 +450,7 @@ export default async function proposalRoutes(app: FastifyInstance) {
         scopeTitle: p.scopeTitle, totalValue: n(p.total), itens: p._count.items,
         vendedor: p.user.name, createdAt: p.createdAt, sentAt: p.sentAt,
         validUntil: p.validUntil, followUpAt: p.followUpAt,
+        podeApagar: podeApagar(req.user, p),
       })),
     };
   });
@@ -456,7 +468,7 @@ export default async function proposalRoutes(app: FastifyInstance) {
       req.user!.companyId,
       p.items.map((i) => ({ productId: i.productId, quantity: Number(i.quantity), description: i.description })),
     );
-    return { ...serializar(p), alertasEstoque: alertas };
+    return { ...serializar(p), alertasEstoque: alertas, podeApagar: podeApagar(req.user, p) };
   });
 
   /** Cria a proposta — em branco ou a partir de um modelo salvo. */
@@ -703,6 +715,9 @@ export default async function proposalRoutes(app: FastifyInstance) {
         ...(['EM_NEGOCIACAO', 'AGUARDANDO_RETORNO'].includes(body.status) && !atual.respondedAt ? { respondedAt: agora } : {}),
         ...(['ACEITA', 'RECUSADA'].includes(body.status) ? { decidedAt: agora } : {}),
         ...(body.lostReason ? { lostReason: body.lostReason } : {}),
+        // cancelamento: o motivo fica na proposta; voltar de cancelada limpa o motivo
+        ...(body.status === 'CANCELADA' && body.message && !body.lostReason ? { lostReason: body.message } : {}),
+        ...(atual.status === 'CANCELADA' ? { lostReason: body.lostReason ?? null } : {}),
         ...(body.followUpAt ? { followUpAt: new Date(body.followUpAt) } : {}),
       },
     });
@@ -838,10 +853,15 @@ export default async function proposalRoutes(app: FastifyInstance) {
     return { ok: true, excluidas: r.count };
   });
 
-  app.delete('/proposals/:id', { preHandler: requireRole(...CAN_MANAGE) }, async (req) => {
+  app.delete('/proposals/:id', { preHandler: requireCap('GERENCIAR_PROPOSTAS') }, async (req) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
     const p = await prisma.proposal.findFirst({ where: { id, companyId: req.user!.companyId } });
     if (!p) throw notFound('Proposta não encontrada.');
+    if (!podeApagar(req.user, p)) {
+      throw forbidden(p.status === 'ACEITA'
+        ? 'Proposta aceita só pode ser apagada pela gestão. Se a venda caiu, cancele a proposta.'
+        : 'Você só pode apagar as propostas que você mesma criou. Peça à gestão, ou cancele a proposta.');
+    }
     await prisma.proposal.delete({ where: { id } });
     return { ok: true };
   });

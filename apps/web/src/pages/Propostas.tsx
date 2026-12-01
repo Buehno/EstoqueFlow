@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  AlarmClock, ChevronRight, FileText, FolderOpen, KanbanSquare, LayoutTemplate, Plus, Search, Sparkles, TrendingUp,
+  AlarmClock, Ban, ChevronRight, FileText, FolderOpen, KanbanSquare, LayoutTemplate, Plus, RotateCcw, Search, Sparkles, Trash2, TrendingUp,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { Badge, brl, Card, cx, dOnly, Empty, Field, Input, int, Modal, Select, Spinner, Stat, Table, useToast } from '../lib/ui';
 import { useAuth } from '../App';
+import { useAcoesProposta } from '../components/AcoesProposta';
 
 export const STATUS_ROTULO: Record<string, string> = {
   RASCUNHO: 'Rascunho',
@@ -26,6 +27,7 @@ interface Linha {
   id: string; number: number; status: string; clientName: string; clientLocal: string | null;
   clientPhone: string | null; scopeTitle: string; totalValue: number; itens: number;
   vendedor: string; createdAt: string; validUntil: string | null; followUpAt: string | null;
+  podeApagar?: boolean;
 }
 interface Modelo {
   id: string; name: string; scopeTitle: string; usageCount: number; validityDays: number;
@@ -64,6 +66,8 @@ export default function Propostas() {
   const toast = useToast();
   const nav = useNavigate();
   const { pode } = useAuth();
+  const podeMexer = pode('GERENCIAR_PROPOSTAS');
+  const acoes = useAcoesProposta(() => void carregar());
   const podeGerenciarModelos = pode('GERENCIAR_CADASTROS', 'GERENCIAR_PROPOSTAS');
   const [carregandoPadroes, setCarregandoPadroes] = useState(false);
 
@@ -273,6 +277,24 @@ export default function Propostas() {
                     {r.validUntil ? dOnly(r.validUntil) : '—'}
                   </span>
                 ) },
+                ...(podeMexer ? [{ key: 'a', header: 'Ações', align: 'right' as const, render: (r: Linha) => (
+                  <div className="flex justify-end gap-1">
+                    {r.status === 'CANCELADA' ? (
+                      <button onClick={() => void acoes.reativar(r)} className="btn-ghost btn-sm gap-1.5" aria-label={`Reativar a proposta ${r.number}`}>
+                        <RotateCcw size={14} /> Reativar
+                      </button>
+                    ) : (
+                      <button onClick={() => acoes.pedirCancelar(r)} className="btn-ghost btn-sm gap-1.5" aria-label={`Cancelar a proposta ${r.number}`}>
+                        <Ban size={14} /> Cancelar
+                      </button>
+                    )}
+                    {r.podeApagar && (
+                      <button onClick={() => acoes.pedirApagar(r)} className="btn-ghost btn-sm gap-1.5 text-danger" aria-label={`Apagar a proposta ${r.number}`}>
+                        <Trash2 size={14} /> Apagar
+                      </button>
+                    )}
+                  </div>
+                ) }] : []),
               ]}
             />
           </Card>
@@ -335,6 +357,18 @@ export default function Propostas() {
                           >
                             {Object.entries(STATUS_ROTULO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                           </Select>
+                          {podeMexer && (
+                            <div className="mt-2 flex gap-1">
+                              <button onClick={() => acoes.pedirCancelar(p)} className="btn-ghost btn-sm flex-1 gap-1.5" aria-label={`Cancelar a proposta ${p.number}`}>
+                                <Ban size={13} /> Cancelar
+                              </button>
+                              {p.podeApagar && (
+                                <button onClick={() => acoes.pedirApagar(p)} className="btn-ghost btn-sm flex-1 gap-1.5 text-danger" aria-label={`Apagar a proposta ${p.number}`}>
+                                  <Trash2 size={13} /> Apagar
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </li>
                     ))}
@@ -423,6 +457,8 @@ export default function Propostas() {
           />
         </Card>
       )}
+
+      {acoes.modais}
 
       <Modal open={nova} onClose={() => setNova(false)} title="Nova proposta" wide>
         <form onSubmit={criar} className="grid gap-4 sm:grid-cols-2">

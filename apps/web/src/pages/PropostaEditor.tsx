@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Check, Copy, Download, FileSpreadsheet, FileText, FileType2, LayoutTemplate,
-  MessageSquarePlus, Plus, Save, Send, TriangleAlert,
+  ArrowLeft, Ban, Check, Copy, Download, FileSpreadsheet, FileText, FileType2, LayoutTemplate,
+  MessageSquarePlus, Plus, RotateCcw, Save, Send, Trash2, TriangleAlert,
 } from 'lucide-react';
 import { api, ApiError } from '../lib/api';
 import { Badge, brl, Card, cx, dt, Field, Input, Modal, Select, Spinner, useToast } from '../lib/ui';
 import ItemEditor, { type ItemProposta } from '../components/ItemEditor';
 import { STATUS_ROTULO, STATUS_TOM } from './Propostas';
+import { useAcoesProposta } from '../components/AcoesProposta';
 
 const novaChave = () => Math.random().toString(36).slice(2);
 
@@ -62,6 +63,8 @@ export default function PropostaEditor() {
   useEffect(() => { void carregar(); }, [id]);
 
   const encerrada = p && ['ACEITA', 'CANCELADA'].includes(p.status);
+  const acoes = useAcoesProposta((acao) => { if (acao === 'apagada') nav('/app/propostas'); else void carregar(); });
+  const alvo = p ? { id, number: p.number, clientName: p.clientName, status: p.status, totalValue: p.total } : null;
   const subtotal = useMemo(() => itens.reduce((a, i) => a + (i.total || 0), 0), [itens]);
   const total = Math.max(0, subtotal - (p?.discount ?? 0));
 
@@ -222,6 +225,12 @@ export default function PropostaEditor() {
           <button onClick={() => exportar('docx')} className="btn-ghost btn-sm gap-1.5"><FileType2 size={15} /> Word</button>
           <button onClick={() => exportar('xlsx')} className="btn-ghost btn-sm gap-1.5"><FileSpreadsheet size={15} /> Excel</button>
           <button onClick={() => setModal('status')} className="btn-ghost btn-sm gap-1.5"><Send size={15} /> Status</button>
+          {alvo && (p.status === 'CANCELADA'
+            ? <button onClick={() => void acoes.reativar(alvo)} className="btn-ghost btn-sm gap-1.5"><RotateCcw size={15} /> Reativar</button>
+            : <button onClick={async () => { await garantirSalvo(); acoes.pedirCancelar(alvo); }} className="btn-ghost btn-sm gap-1.5"><Ban size={15} /> Cancelar proposta</button>)}
+          {alvo && p.podeApagar && (
+            <button onClick={() => acoes.pedirApagar(alvo)} className="btn-ghost btn-sm gap-1.5 text-danger"><Trash2 size={15} /> Apagar</button>
+          )}
           {!encerrada && (
             <button onClick={salvar} disabled={salvando} className="btn-primary btn-sm gap-1.5">
               <Save size={15} /> {salvando ? 'Salvando…' : 'Salvar'}
@@ -229,6 +238,13 @@ export default function PropostaEditor() {
           )}
         </div>
       </header>
+
+      {p.status === 'CANCELADA' && (
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-line/30 px-4 py-3 text-[14px]">
+          <Ban size={16} className="text-muted" aria-hidden />
+          <span><b>Proposta cancelada.</b>{p.lostReason ? ` Motivo: ${p.lostReason.replace(/[.\s]+$/, '')}.` : ''} Ela está travada para edição; use Reativar para voltar a mexer.</span>
+        </div>
+      )}
 
       {!encerrada && auto.estado === 'erro' && (
         <div role="alert" className="rounded-xl border border-danger/40 bg-danger/10 p-4 text-[14px] text-danger">
@@ -437,6 +453,7 @@ export default function PropostaEditor() {
       </div>
 
       {/* ─────────── modais ─────────── */}
+      {acoes.modais}
       <Modal open={modal === 'status'} onClose={() => setModal(null)} title="Mudar o estágio da negociação">
         <form onSubmit={mudarStatus} className="space-y-4">
           <Field label="Novo status" required>
