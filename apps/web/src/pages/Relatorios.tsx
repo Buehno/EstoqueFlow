@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Copy, Download, FileSpreadsheet, FileText, PackageX, Plus, Ruler, ShoppingBasket, TrendingUp, Truck } from 'lucide-react';
+import { AlertTriangle, Copy, Download, FileSpreadsheet, FileText, PackageX, Plus, Ruler, Search, ShoppingBasket, TrendingUp, Truck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
@@ -47,6 +47,8 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
   const itensCarrinho = useCarrinho();
   const [filtroCompra, setFiltroCompra] = useState<'alerta' | 'semMinimo' | 'todos'>('alerta');
   const [fornecedorSel, setFornecedorSel] = useState<string>('');
+  /** Busca na lista de compra: todas as palavras digitadas, em qualquer ordem, sem ligar para acento. */
+  const [buscaCompra, setBuscaCompra] = useState('');
   /** Peças × equipamentos (16/11): vale para a lista, o "Adicionar todos" e as extrações. */
   const [tipoSel, setTipoSel] = useState<'' | TipoItem>('');
   const [menuExportar, setMenuExportar] = useState(false);
@@ -92,9 +94,18 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
       : filtroCompra === 'semMinimo' ? compras.semMinimo
       : compras.itens;
   const porTipoBase = { PECA: base.filter((i) => i.tipo === 'PECA').length, EQUIPAMENTO: base.filter((i) => i.tipo === 'EQUIPAMENTO').length };
-  const listaCompra = base
+  const listaCompraSemBusca = base
     .filter((i) => !fornecedorSel || (i.fornecedor ?? '(sem fornecedor cadastrado)') === fornecedorSel)
     .filter((i) => !tipoSel || i.tipo === tipoSel);
+  const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const palavras = semAcento(buscaCompra).split(/\s+/).filter(Boolean);
+  const semBusca = listaCompraSemBusca.length;
+  const listaCompra = palavras.length
+    ? listaCompraSemBusca.filter((i) => {
+        const alvo = semAcento(`${i.name} ${i.sku} ${i.fornecedor ?? ''} ${(i as { categoria?: string | null }).categoria ?? ''}`);
+        return palavras.every((w) => alvo.includes(w));
+      })
+    : listaCompraSemBusca;
   const valorLista = listaCompra.reduce((a, i) => a + i.comprarParaRepor * i.custoMedio, 0);
 
   /** Carrinho de compra: cada linha do relatório vira um item com a quantidade que falta para o sugerido. */
@@ -282,10 +293,26 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
               </div>
             }
           >
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <div className="relative min-w-[260px] flex-1">
+                <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
+                <input
+                  type="search" value={buscaCompra} onChange={(e) => setBuscaCompra(e.target.value)}
+                  placeholder="Buscar produto na lista: nome, código ou fornecedor"
+                  aria-label="Buscar produto na lista de compra" className="field pl-10"
+                />
+              </div>
+              {palavras.length > 0 && (
+                <p className="text-[14px] text-muted" aria-live="polite">
+                  {listaCompra.length} de {semBusca} item(ns)
+                  <button type="button" onClick={() => setBuscaCompra('')} className="ml-2 min-h-[32px] underline hover:text-brand">Limpar busca</button>
+                </p>
+              )}
+            </div>
             <Table
               rows={listaCompra}
               keyOf={(r) => r.productId}
-              empty={<Empty icon={<TrendingUp size={24} />} title="Nada nesta lista" body="Troque o filtro acima para ver as outras situações." />}
+              empty={<Empty icon={<TrendingUp size={24} />} title={palavras.length ? 'Nenhum produto com essas palavras' : 'Nada nesta lista'} body={palavras.length ? 'A busca olha só a situação escolhida acima (Comprar, Sem sugerido ou Todos). Troque para Todos para procurar no catálogo inteiro.' : 'Troque o filtro acima para ver as outras situações.'} />}
               columns={[
                 { key: 'add', header: 'Carrinho', render: (r) => (
                   <div className="flex flex-col items-start gap-1">
