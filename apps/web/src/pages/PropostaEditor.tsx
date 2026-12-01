@@ -255,7 +255,7 @@ export default function PropostaEditor() {
 
       {/* Etapas (protótipo, 01/12/2026): uma parte da proposta por vez, com o total sempre à vista. */}
       <div className="card flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-        <div role="tablist" aria-label="Etapas da proposta" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+        <div role="tablist" aria-label="Etapas da proposta" className="inline-flex flex-wrap gap-1 rounded-xl bg-[color:var(--x-seg)] p-1">
           {ETAPAS.map(([k, rotulo], i) => (
             <button key={k} type="button" role="tab" aria-selected={etapa === k} onClick={() => setEtapa(k)}
               className={cx('min-h-[40px] rounded-[9px] px-3.5 text-[14px] font-semibold', etapa === k ? 'bg-surface text-ink' : 'text-muted hover:text-ink')}>

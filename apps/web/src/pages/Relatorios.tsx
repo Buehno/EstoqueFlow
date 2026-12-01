@@ -144,7 +144,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
     { nome: 'Sem sugerido', valor: compras.resumo.semMinimo, cor: 'rgb(var(--c-faint))' },
   ];
   const estiloTooltip = { background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' };
-  const corUrgencia = (u: string | null) => (u === 'ZERADO' ? '#B4231A' : u === 'CRITICO' ? '#D2571B' : '#C98A00');
+  const corUrgencia = (u: string | null) => (u === 'ZERADO' ? 'var(--x-zerado)' : u === 'CRITICO' ? 'var(--x-barra-critico)' : 'var(--x-barra-alerta)');
 
   const arredondar = async () => {
     if (!quebrados.length) return;
@@ -203,7 +203,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
       </header>
 
       {emCompras && (
-        <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+        <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[color:var(--x-seg)] p-1">
           <span role="tab" aria-selected="true" className="flex min-h-[40px] items-center rounded-[9px] bg-surface px-3.5 text-[14px] font-semibold">Lista de compra</span>
           <Link role="tab" aria-selected="false" to="/app/compras/listas" className="flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold text-muted hover:text-ink">Listas salvas e pedidos</Link>
         </div>
@@ -367,9 +367,9 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
                 </div>
               )}
               <p className="mt-2 flex flex-wrap gap-3 text-[11.5px] text-faint">
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#B4231A' }} />zerado</span>
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#D2571B' }} />crítico (≤ 25%)</span>
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#C98A00' }} />alerta (≤ 50%)</span>
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'var(--x-zerado)' }} />zerado</span>
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'var(--x-barra-critico)' }} />crítico (≤ 25%)</span>
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'var(--x-barra-alerta)' }} />alerta (≤ 50%)</span>
               </p>
             </Card>
 
@@ -383,7 +383,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
                       <YAxis type="category" dataKey="nome" width={130} tick={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} axisLine={false} tickLine={false} />
                       <Tooltip contentStyle={estiloTooltip} formatter={(v, _n, p) => [`${brl(Number(v))} · ${p.payload.itens} item(ns)${p.payload.zerados ? ` · ${p.payload.zerados} zerado(s)` : ''}`, p.payload.completo]} />
                       <Bar dataKey="valor" radius={[0, 4, 4, 0]} barSize={14} minPointSize={3} cursor="pointer">
-                        {porFornecedorGraf.map((f) => <Cell key={f.completo} fill={fornecedorSel && fornecedorSel !== f.completo ? '#D5DCEA' : '#3A4660'} />)}
+                        {porFornecedorGraf.map((f) => <Cell key={f.completo} fill={fornecedorSel && fornecedorSel !== f.completo ? 'var(--x-grade)' : 'var(--x-serie)'} />)}
                         <LabelList dataKey="valor" position="right" formatter={(v: number) => brl(v)} style={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} />
                       </Bar>
                     </BarChart>
@@ -446,7 +446,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
                          tickFormatter={(v) => brl(Number(v)).replace('R$', '').trim()} />
                   <Tooltip formatter={(v) => brl(Number(v))}
                            contentStyle={{ background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' }} />
-                  <Bar dataKey="valor" radius={[4, 4, 0, 0]} maxBarSize={90} fill="#3A4660" />
+                  <Bar dataKey="valor" radius={[4, 4, 0, 0]} maxBarSize={90} fill="var(--x-serie)" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -480,7 +480,7 @@ export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios
                          contentStyle={{ background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' }} />
                 <Bar dataKey="valor" radius={[8, 8, 0, 0]}>
                   {abc.slice(0, 15).map((e, i) => (
-                    <Cell key={i} fill={e.classe === 'A' ? '#3A4660' : e.classe === 'B' ? '#8A94A8' : '#C5CCDA'} />
+                    <Cell key={i} fill={e.classe === 'A' ? 'var(--x-serie)' : e.classe === 'B' ? 'var(--x-serie-2)' : 'var(--x-serie-3)'} />
                   ))}
                 </Bar>
               </BarChart>

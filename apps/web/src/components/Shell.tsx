@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowLeftRight, ChevronDown, ClipboardCheck, CreditCard, LayoutDashboard, Menu,
+  ArrowLeftRight, ChevronDown, ClipboardCheck, CreditCard, LayoutDashboard, Menu, Moon, Sun,
   FileText, Package, PackageMinus, PackagePlus, PlugZap, ScrollText, ShoppingBasket, ShoppingCart, TrendingUp,
   Users, Warehouse, X,
 } from 'lucide-react';
@@ -48,7 +48,7 @@ export default function Shell() {
   const [open, setOpen] = useState(false);
   const loc = useLocation();
   const { me, logout, reload, pode } = useAuth();
-  useTheme(); // garante o tema único (claro)
+  const { dark, toggle } = useTheme();
   const navVisivel = NAV.filter((n) => pode(...n.caps));
   const navGestaoVisivel = NAV_GESTAO.filter((n) => pode(...n.caps));
   // Abre "Cadastros e gestão" sozinho quando a tela atual é de lá.
@@ -78,7 +78,7 @@ export default function Shell() {
         )}
       >
         <div className="flex shrink-0 items-start px-6 pb-3 pt-5">
-          <img src={logo} alt="Jund Aquece, Sistemas de Aquecimento" width={176} height={83} className="block h-[83px] w-[176px]" />
+          <img src={logo} alt="Jund Aquece, Sistemas de Aquecimento" width={176} height={83} className="block h-[83px] w-[176px] rounded-lg bg-white" />
           <button onClick={() => setOpen(false)} className="ml-auto grid h-11 w-11 place-items-center rounded-xl text-muted lg:hidden" aria-label="Fechar menu">
             <X size={20} />
           </button>
@@ -128,6 +128,10 @@ export default function Shell() {
               <p className="truncate text-[14px] font-bold leading-tight">{me?.user.name}</p>
               <p className="truncate text-[12px] text-muted">{me?.user.roleLabel ?? me?.user.role}</p>
             </div>
+            <button onClick={toggle} aria-pressed={dark} aria-label={dark ? 'Mudar para o modo claro' : 'Mudar para o modo escuro'} title={dark ? 'Modo claro' : 'Modo escuro'}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-ink hover:bg-surface">
+              {dark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
+            </button>
             <button onClick={refazerTutorial} className="min-h-[32px] text-[14px] text-ink underline hover:text-brand">Tutorial</button>
             <button onClick={logout} className="min-h-[32px] text-[14px] text-ink underline hover:text-brand">Sair</button>
           </div>
@@ -143,7 +147,10 @@ export default function Shell() {
           <button onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-xl text-ink" aria-label="Abrir menu">
             <Menu size={22} />
           </button>
-          <img src={logo} alt="Jund Aquece" width={93} height={44} className="h-11 w-auto" />
+          <img src={logo} alt="Jund Aquece" width={93} height={44} className="h-11 w-auto rounded-md bg-white" />
+          <button onClick={toggle} aria-pressed={dark} aria-label={dark ? 'Mudar para o modo claro' : 'Mudar para o modo escuro'} className="ml-auto grid h-11 w-11 place-items-center rounded-xl text-ink">
+            {dark ? <Sun size={20} aria-hidden /> : <Moon size={20} aria-hidden />}
+          </button>
         </header>
 
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 lg:px-8 lg:pb-10 lg:pt-[26px]">

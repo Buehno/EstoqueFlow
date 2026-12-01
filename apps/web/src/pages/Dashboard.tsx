@@ -64,8 +64,8 @@ export default function Dashboard() {
   const situacao = (i: D['alertas']['lista'][number]) => {
     const pct = i.minStock > 0 ? Math.round((i.total / i.minStock) * 100) : 0;
     if (i.total <= 0) return { texto: 'Zerado', cor: 'text-danger' };
-    if (pct <= 25) return { texto: `Crítico, ${pct}%`, cor: 'text-[#A3400C]' };
-    return { texto: `Alerta, ${pct}%`, cor: 'text-[#7A5200]' };
+    if (pct <= 25) return { texto: `Crítico, ${pct}%`, cor: 'text-[color:var(--x-critico)]' };
+    return { texto: `Alerta, ${pct}%`, cor: 'text-[color:var(--x-alerta)]' };
   };
 
   return (
@@ -121,9 +121,9 @@ export default function Dashboard() {
             <div className="mt-3 h-[170px] w-full" role="img" aria-label={`Vendas diárias dos últimos 30 dias, total de ${brl(d.vendas.ultimos30.receita)}`}>
               <ResponsiveContainer>
                 <BarChart data={barras} margin={{ top: 4, right: 0, left: 0, bottom: 0 }} barCategoryGap={3}>
-                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: '#55607A' }} axisLine={{ stroke: '#B9C2D6' }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
-                  <Tooltip cursor={{ fill: '#F1F3F6' }} formatter={(v) => [brl(Number(v)), 'Vendas']} contentStyle={{ background: '#fff', border: '1px solid #D5DCEA', borderRadius: 10, fontSize: 13, color: '#131A2E' }} />
-                  <Bar dataKey="total" fill="#3A4660" radius={[2, 2, 0, 0]} />
+                  <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'var(--x-mudo)' }} axisLine={{ stroke: 'var(--x-borda)' }} tickLine={false} interval="preserveStartEnd" minTickGap={60} />
+                  <Tooltip cursor={{ fill: 'var(--x-hover)' }} formatter={(v) => [brl(Number(v)), 'Vendas']} contentStyle={{ background: 'var(--x-sup)', border: '1px solid var(--x-grade)', borderRadius: 10, fontSize: 13, color: 'var(--x-tinta)' }} />
+                  <Bar dataKey="total" fill="var(--x-serie)" radius={[2, 2, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -140,7 +140,7 @@ export default function Dashboard() {
                   <span className="font-bold">{w.name}</span>
                   <span className="tnum">{int(w.unidades)} un · {brl(w.valor)}</span>
                 </div>
-                <div className="mt-1 h-2 overflow-hidden rounded bg-[#E1E6F0]" aria-hidden><div className="h-2 rounded bg-[#3A4660]" style={{ width: `${totalUnidades > 0 ? Math.round((w.unidades / totalUnidades) * 100) : 0}%` }} /></div>
+                <div className="mt-1 h-2 overflow-hidden rounded bg-[color:var(--x-grade)]" aria-hidden><div className="h-2 rounded bg-[color:var(--x-serie)]" style={{ width: `${totalUnidades > 0 ? Math.round((w.unidades / totalUnidades) * 100) : 0}%` }} /></div>
                 {(w.temporarios ?? 0) > 0 && <p className="mt-0.5 text-[13px] text-muted">+ {int(w.temporarios!)} item(ns) temporário(s), fora desta conta</p>}
               </li>
             ))}
@@ -151,14 +151,14 @@ export default function Dashboard() {
         <section className="card overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-[18px]">
             <div><h2 className="text-[19px] font-bold">Reposição</h2><p className="text-[13px] text-muted">Pelo total dos depósitos: metade do estoque sugerido dispara a compra</p></div>
-            {podeCompras && <Link to="/app/compras" className="btn shrink-0 bg-brand-soft text-[#A3161F]">Abrir Compras</Link>}
+            {podeCompras && <Link to="/app/compras" className="btn shrink-0 bg-brand-soft text-[color:var(--x-brand-forte)]">Abrir Compras</Link>}
           </div>
           {lista.length === 0 ? <p className="border-t border-line px-5 py-4 text-muted">Nenhum item pedindo reposição.</p> : (
             <ul>
               {lista.slice(0, 6).map((i) => {
                 const s = situacao(i);
                 return (
-                  <li key={i.productId} className="grid min-h-[52px] grid-cols-[minmax(0,1fr)_130px_150px] items-center gap-3.5 border-t border-[#E1E6F0] px-[18px] py-2">
+                  <li key={i.productId} className="grid min-h-[52px] grid-cols-[minmax(0,1fr)_130px_150px] items-center gap-3.5 border-t border-[color:var(--x-grade)] px-[18px] py-2">
                     <span className="truncate font-bold">{i.name}</span>
                     <span className={cx('font-semibold', s.cor)}>{s.texto}</span>
                     <span className="text-right tnum">comprar {qty(i.falta)}{i.unit && i.unit !== 'UN' ? ` ${i.unit.toLowerCase()}` : ''}</span>
@@ -167,18 +167,18 @@ export default function Dashboard() {
               })}
             </ul>
           )}
-          {d.alertas.semMinimo > 0 && <p className="border-t border-[#E1E6F0] px-[18px] py-2.5 text-[13px] text-muted">{int(d.alertas.semMinimo)} produto(s) sem estoque sugerido ficam fora do alerta.</p>}
+          {d.alertas.semMinimo > 0 && <p className="border-t border-[color:var(--x-grade)] px-[18px] py-2.5 text-[13px] text-muted">{int(d.alertas.semMinimo)} produto(s) sem estoque sugerido ficam fora do alerta.</p>}
         </section>
 
         <section className="card overflow-hidden">
           <div className="flex items-center justify-between gap-3 px-5 pb-2 pt-[18px]">
             <h2 className="text-[19px] font-bold">Últimas movimentações</h2>
-            {pode('MOVIMENTAR_ESTOQUE', 'VER_RELATORIO_COMPLETO') && <Link to="/app/movimentacoes" className="btn shrink-0 bg-brand-soft text-[#A3161F]">Histórico</Link>}
+            {pode('MOVIMENTAR_ESTOQUE', 'VER_RELATORIO_COMPLETO') && <Link to="/app/movimentacoes" className="btn shrink-0 bg-brand-soft text-[color:var(--x-brand-forte)]">Histórico</Link>}
           </div>
           {d.ultimasMovimentacoes.length === 0 ? <p className="border-t border-line px-5 py-4 text-muted">Nenhuma movimentação ainda.</p> : (
             <ul>
               {d.ultimasMovimentacoes.slice(0, 6).map((m) => (
-                <li key={m.id} className="grid min-h-[52px] grid-cols-[110px_minmax(0,1fr)_80px] items-center gap-3.5 border-t border-[#E1E6F0] px-[18px] py-2">
+                <li key={m.id} className="grid min-h-[52px] grid-cols-[110px_minmax(0,1fr)_80px] items-center gap-3.5 border-t border-[color:var(--x-grade)] px-[18px] py-2">
                   <span className="font-bold">{ROTULO_TIPO[m.tipo] ?? m.tipo}</span>
                   <span className="truncate" title={`${m.usuario} · ${m.origem ?? '—'} → ${m.destino ?? '—'}`}>{m.produto}</span>
                   <span className="text-right tnum">{qty(m.quantidade)}</span>

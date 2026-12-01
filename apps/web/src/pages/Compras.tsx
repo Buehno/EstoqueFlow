@@ -56,7 +56,7 @@ export default function Compras() {
         </button>
       </header>
 
-      <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+      <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[color:var(--x-seg)] p-1">
         <Link role="tab" aria-selected="false" to="/app/compras" className="flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold text-muted hover:text-ink">Lista de compra</Link>
         <span role="tab" aria-selected="true" className="flex min-h-[40px] items-center rounded-[9px] bg-surface px-3.5 text-[14px] font-semibold">Listas salvas e pedidos</span>
       </div>

@@ -266,11 +266,17 @@ export function Table<T>({ columns, rows, empty, keyOf }: {
 }
 
 // ═══════════════════════════ tema ═══════════════════════════
-/** Tema único (claro) desde a identidade Jund Aquece; mantido para quem ainda importa. */
+/** Lê a escolha guardada. Claro é o padrão; escuro só para quem ligou no botão do menu. */
+export function temaEscuroGuardado(): boolean {
+  try { return localStorage.getItem('ef.tema') === 'escuro'; } catch { return false; }
+}
+
+/** Tema claro/escuro, guardado no navegador de cada pessoa. */
 export function useTheme() {
+  const [dark, setDark] = useState(temaEscuroGuardado);
   useEffect(() => {
-    document.documentElement.classList.remove('dark');
-    try { localStorage.removeItem('ef.theme'); } catch { /* sem storage */ }
-  }, []);
-  return useMemo(() => ({ dark: false, toggle: () => {} }), []);
+    document.documentElement.classList.toggle('dark', dark);
+    try { localStorage.setItem('ef.tema', dark ? 'escuro' : 'claro'); } catch { /* sem storage: vale só nesta aba */ }
+  }, [dark]);
+  return useMemo(() => ({ dark, toggle: () => setDark((d) => !d) }), [dark]);
 }

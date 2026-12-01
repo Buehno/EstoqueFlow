@@ -134,7 +134,7 @@ export default function Movimentar() {
           <p className="mt-1 max-w-2xl text-muted">{meta.desc}</p>
         </div>
         {t !== 'ajuste' && (
-          <nav aria-label="Tipo de movimento" className="inline-flex gap-1 rounded-xl bg-[#E2E6EC] p-1">
+          <nav aria-label="Tipo de movimento" className="inline-flex gap-1 rounded-xl bg-[color:var(--x-seg)] p-1">
             {([['entrada', 'Entrada'], ['saida', 'Saída'], ['transferencia', 'Transferência']] as const).map(([k, rotulo]) => (
               <NavLink key={k} to={`/app/movimentacoes/${k}`}
                 className={({ isActive }) => cx('flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold', isActive ? 'bg-surface text-ink' : 'text-muted hover:text-ink')}>

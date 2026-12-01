@@ -44,14 +44,14 @@ const erro = (e: unknown) => (e instanceof ApiError ? e.message : undefined);
 const faixaDoTipo = (type: string) => { const m = /(\d+)\s*(?:A|a|-|–)\s*(\d+)/.exec(type); return m ? { min: Number(m[1]), max: Number(m[2]) } : { min: 1, max: 1 }; };
 
 // Cores dos gráficos: azul-tinta para série única; categóricas validadas (CVD) na ordem fixa.
-const COR = { serie: '#33405F', a: '#2C4C9C', b: '#C8202A', c: '#B8860B', d: '#15803D', outro: '#8A94A8' };
+const COR = { serie: 'var(--x-serie)', a: 'var(--x-cat-a)', b: 'var(--x-cat-b)', c: 'var(--x-cat-c)', d: 'var(--x-cat-d)', outro: 'var(--x-serie-2)' };
 const CORES_TIPO = [COR.a, COR.b, COR.c, COR.d, COR.outro];
-const eixo = { fontSize: 12, fill: '#55607A' };
-const dica = { background: '#fff', border: '1px solid #D5DCEA', borderRadius: 10, fontSize: 13, color: '#131A2E' };
+const eixo = { fontSize: 12, fill: 'var(--x-mudo)' };
+const dica = { background: 'var(--x-sup)', border: '1px solid var(--x-grade)', borderRadius: 10, fontSize: 13, color: 'var(--x-tinta)' };
 
 function Abas<T extends string>({ valor, onChange, itens, rotulo, pequeno }: { valor: T; onChange: (v: T) => void; itens: readonly (readonly [T, string])[]; rotulo: string; pequeno?: boolean }) {
   return (
-    <div role="tablist" aria-label={rotulo} className={cx('no-print inline-flex max-w-full flex-wrap gap-1 rounded-xl p-1', pequeno ? 'bg-surface' : 'bg-[#E2E6EC]')}>
+    <div role="tablist" aria-label={rotulo} className={cx('no-print inline-flex max-w-full flex-wrap gap-1 rounded-xl p-1', pequeno ? 'bg-surface' : 'bg-[color:var(--x-seg)]')}>
       {itens.map(([v, r]) => (
         <button key={v} role="tab" type="button" aria-selected={valor === v} onClick={() => onChange(v)}
           className={cx('min-h-[40px] rounded-[9px] px-3.5 text-[14px] font-semibold transition-colors',
@@ -713,14 +713,14 @@ function Barras({ dados, chave, cor = COR.serie, altura = 240, moeda = true, hor
         {horizontal ? (
           <BarChart data={dados} layout="vertical" margin={{ left: 8, right: 76, top: 4, bottom: 4 }}>
             <XAxis type="number" hide /><YAxis type="category" dataKey="nome" width={190} tick={eixo} axisLine={false} tickLine={false} />
-            <Tooltip cursor={{ fill: '#F1F3F6' }} contentStyle={dica} formatter={(v) => (moeda ? brl(Number(v)) : pct(Number(v)))} />
-            <Bar dataKey={chave} name="Valor" fill={cor} radius={[0, 4, 4, 0]} barSize={18}><LabelList dataKey={chave} position="right" formatter={(v: number) => (moeda ? `R$\u00a0${fmt(v)}` : fmt(v))} style={{ fontSize: 12, fill: '#131A2E' }} /></Bar>
+            <Tooltip cursor={{ fill: 'var(--x-hover)' }} contentStyle={dica} formatter={(v) => (moeda ? brl(Number(v)) : pct(Number(v)))} />
+            <Bar dataKey={chave} name="Valor" fill={cor} radius={[0, 4, 4, 0]} barSize={18}><LabelList dataKey={chave} position="right" formatter={(v: number) => (moeda ? `R$\u00a0${fmt(v)}` : fmt(v))} style={{ fontSize: 12, fill: 'var(--x-tinta)' }} /></Bar>
           </BarChart>
         ) : (
           <BarChart data={dados} margin={{ left: 0, right: 8, top: 18, bottom: 0 }}>
-            <CartesianGrid stroke="#E1E6F0" vertical={false} /><XAxis dataKey="nome" tick={eixo} axisLine={false} tickLine={false} interval="preserveStartEnd" /><YAxis hide />
-            <Tooltip cursor={{ fill: '#F1F3F6' }} contentStyle={dica} formatter={(v) => (moeda ? brl(Number(v)) : pct(Number(v)))} />
-            <Bar dataKey={chave} name="Valor" fill={cor} radius={[4, 4, 0, 0]} maxBarSize={34}>{dados.length <= 14 && <LabelList dataKey={chave} position="top" formatter={fmt} style={{ fontSize: 11, fill: '#131A2E' }} />}</Bar>
+            <CartesianGrid stroke="var(--x-grade)" vertical={false} /><XAxis dataKey="nome" tick={eixo} axisLine={false} tickLine={false} interval="preserveStartEnd" /><YAxis hide />
+            <Tooltip cursor={{ fill: 'var(--x-hover)' }} contentStyle={dica} formatter={(v) => (moeda ? brl(Number(v)) : pct(Number(v)))} />
+            <Bar dataKey={chave} name="Valor" fill={cor} radius={[4, 4, 0, 0]} maxBarSize={34}>{dados.length <= 14 && <LabelList dataKey={chave} position="top" formatter={fmt} style={{ fontSize: 11, fill: 'var(--x-tinta)' }} />}</Bar>
           </BarChart>
         )}
       </ResponsiveContainer>
@@ -789,10 +789,10 @@ function Dashboards({ bandeiras }: { bandeiras: Bandeira[] }) {
               <div className="h-[280px] px-3 pb-3">
                 <ResponsiveContainer>
                   <PieChart>
-                    <Pie data={sel.tipos.map((k) => ({ name: `${k.type} · ${sel.liquido > 0 ? Math.round((k.liquido / sel.liquido) * 100) : 0}%`, value: k.liquido }))} dataKey="value" nameKey="name" innerRadius={62} outerRadius={100} paddingAngle={2} stroke="#fff" strokeWidth={2}>
+                    <Pie data={sel.tipos.map((k) => ({ name: `${k.type} · ${sel.liquido > 0 ? Math.round((k.liquido / sel.liquido) * 100) : 0}%`, value: k.liquido }))} dataKey="value" nameKey="name" innerRadius={62} outerRadius={100} paddingAngle={2} stroke="var(--x-sup)" strokeWidth={2}>
                       {sel.tipos.map((k, i) => <Cell key={k.type} fill={CORES_TIPO[Math.min(i, CORES_TIPO.length - 1)]} />)}
                     </Pie>
-                    <Tooltip contentStyle={dica} formatter={(v) => brl(Number(v))} /><Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: '#131A2E' }}>{v}</span>} />
+                    <Tooltip contentStyle={dica} formatter={(v) => brl(Number(v))} /><Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: 'var(--x-tinta)' }}>{v}</span>} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
@@ -836,10 +836,10 @@ function Dashboards({ bandeiras }: { bandeiras: Bandeira[] }) {
               <div className="h-[260px] px-3 pb-3">
                 <ResponsiveContainer>
                   <BarChart data={ba.faixas.map((f, i) => ({ nome: f.rotulo, a: f.bruto, b: bb.faixas[i]?.bruto ?? 0 }))} margin={{ top: 18, right: 8 }} barGap={2}>
-                    <CartesianGrid stroke="#E1E6F0" vertical={false} /><XAxis dataKey="nome" tick={eixo} axisLine={false} tickLine={false} /><YAxis hide />
-                    <Tooltip cursor={{ fill: '#F1F3F6' }} contentStyle={dica} formatter={(v) => brl(Number(v))} /><Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: '#131A2E' }}>{v}</span>} />
-                    <Bar dataKey="a" name={ba.name} fill={COR.a} radius={[4, 4, 0, 0]} maxBarSize={34}><LabelList dataKey="a" position="top" formatter={milhar} style={{ fontSize: 11, fill: '#131A2E' }} /></Bar>
-                    <Bar dataKey="b" name={bb.name} fill={COR.c} radius={[4, 4, 0, 0]} maxBarSize={34}><LabelList dataKey="b" position="top" formatter={milhar} style={{ fontSize: 11, fill: '#131A2E' }} /></Bar>
+                    <CartesianGrid stroke="var(--x-grade)" vertical={false} /><XAxis dataKey="nome" tick={eixo} axisLine={false} tickLine={false} /><YAxis hide />
+                    <Tooltip cursor={{ fill: 'var(--x-hover)' }} contentStyle={dica} formatter={(v) => brl(Number(v))} /><Legend wrapperStyle={{ fontSize: 13 }} formatter={(v) => <span style={{ color: 'var(--x-tinta)' }}>{v}</span>} />
+                    <Bar dataKey="a" name={ba.name} fill={COR.a} radius={[4, 4, 0, 0]} maxBarSize={34}><LabelList dataKey="a" position="top" formatter={milhar} style={{ fontSize: 11, fill: 'var(--x-tinta)' }} /></Bar>
+                    <Bar dataKey="b" name={bb.name} fill={COR.c} radius={[4, 4, 0, 0]} maxBarSize={34}><LabelList dataKey="b" position="top" formatter={milhar} style={{ fontSize: 11, fill: 'var(--x-tinta)' }} /></Bar>
                   </BarChart>
                 </ResponsiveContainer>
               </div>

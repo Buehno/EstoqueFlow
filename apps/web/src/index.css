@@ -9,7 +9,7 @@
 @layer base {
   /* Identidade Jund Aquece (protótipo aprovado em nov/2026): fundo cinza claro,
      cartões brancos sem sombra, vermelho da marca nas ações e no item ativo do
-     menu, amarelo só no botão que fecha a operação. Tema único, claro. */
+     menu, amarelo só no botão que fecha a operação. Tema claro por padrão; o escuro é opcional. */
   :root {
     --c-bg: 241 243 246;
     --c-surface: 255 255 255;
@@ -30,7 +30,74 @@
     --c-danger: 180 35 26;
     --c-info: 44 76 156;
 
+    /* Cores prontas (hex) para o que não passa pelo Tailwind: gráficos, bordas de campo, trilhos. */
+    --x-sup: #ffffff;
+    --x-tinta: #131a2e;
+    --x-mudo: #55607a;
+    --x-seg: #e2e6ec;
+    --x-borda: #b9c2d6;
+    --x-grade: #e1e6f0;
+    --x-hover: #f1f3f6;
+    --x-serie: #3a4660;
+    --x-serie-2: #8a94a8;
+    --x-serie-3: #c5ccda;
+    --x-brand-forte: #a3161f;
+    --x-zerado: #b4231a;
+    --x-critico: #a3400c;
+    --x-alerta: #7a5200;
+    --x-barra-critico: #d2571b;
+    --x-barra-alerta: #c98a00;
+    --x-cat-a: #2c4c9c;
+    --x-cat-b: #c8202a;
+    --x-cat-c: #b8860b;
+    --x-cat-d: #15803d;
+
     color-scheme: light;
+  }
+
+  /* Modo escuro: escolhido pela pessoa no botão do menu (fica guardado no navegador). */
+  .dark {
+    --c-bg: 15 18 26;
+    --c-surface: 24 28 38;
+    --c-raised: 31 36 49;
+    --c-line: 50 57 75;
+    --c-ink: 236 240 248;
+    --c-muted: 170 180 200;
+    --c-faint: 140 151 174;
+
+    --c-brand: 214 48 56;
+    --c-brand-soft: 74 26 30;
+    --c-brand-ink: 255 255 255;
+    --c-accent: 245 197 43;
+    --c-accent-ink: 19 26 46;
+
+    --c-ok: 84 204 128;
+    --c-warn: 240 184 72;
+    --c-danger: 255 132 122;
+    --c-info: 142 168 242;
+
+    --x-sup: #181c26;
+    --x-tinta: #ecf0f8;
+    --x-mudo: #aab4c8;
+    --x-seg: #2a3040;
+    --x-borda: #4a5470;
+    --x-grade: #32394b;
+    --x-hover: #1f2431;
+    --x-serie: #9fb0d4;
+    --x-serie-2: #6f7c96;
+    --x-serie-3: #454e63;
+    --x-brand-forte: #ffb3b0;
+    --x-zerado: #ff847a;
+    --x-critico: #ff9d66;
+    --x-alerta: #f0b848;
+    --x-barra-critico: #f08a4b;
+    --x-barra-alerta: #e0a830;
+    --x-cat-a: #7fa2f0;
+    --x-cat-b: #f0646c;
+    --x-cat-c: #e0b040;
+    --x-cat-d: #5cc98a;
+
+    color-scheme: dark;
   }
 
   * {
@@ -108,7 +175,7 @@
   }
 
   .field {
-    border-color: #b9c2d6;
+    border-color: var(--x-borda);
   }
 
   .field-sm {
@@ -129,7 +196,7 @@
   }
   .btn-ghost {
     @apply btn border bg-raised text-ink hover:bg-bg;
-    border-color: #b9c2d6;
+    border-color: var(--x-borda);
   }
   .btn-danger {
     @apply btn bg-danger text-white hover:brightness-110;

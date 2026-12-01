@@ -181,7 +181,7 @@ export default function PDV() {
                     <button
                       key={p.v}
                       onClick={() => setPagamento(p.v)}
-                      className={`btn justify-center gap-2 border ${pagamento === p.v ? 'border-ink bg-ink text-surface' : 'border-[#b9c2d6] bg-raised text-ink'}`}
+                      className={`btn justify-center gap-2 border ${pagamento === p.v ? 'border-ink bg-ink text-surface' : 'border-[color:var(--x-borda)] bg-raised text-ink'}`}
                       aria-pressed={pagamento === p.v}
                     >
                       <p.icon size={15} /> {p.label}
