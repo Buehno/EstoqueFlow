@@ -60,7 +60,35 @@ export default async function cardsRoutes(app: FastifyInstance) {
   });
   app.put('/cards/sales/:id', async (req) =>
     cartoes.atualizarLancamento(req.user!.companyId, idParam.parse(req.params).id, lancamentoSchema.parse(req.body)));
-  app.delete('/cards/sales/:id', async (req) => cartoes.excluirLancamento(req.user!.companyId, idParam.parse(req.params).id));
+  // Lançamento não é excluído (01/12/2026): compra desfeita vira "compra cancelada"; devolução parcial vira estorno.
+  app.post('/cards/sales/:id/cancelar', async (req) => {
+    const body = z.object({ motivo: z.string().max(300).nullable().optional() }).parse(req.body ?? {});
+    return cartoes.cancelarLancamento(req.user!.companyId, idParam.parse(req.params).id, body.motivo);
+  });
+  app.post('/cards/sales/:id/reativar', async (req) => cartoes.reativarLancamento(req.user!.companyId, idParam.parse(req.params).id));
+  app.post('/cards/sales/:id/estorno', async (req) => {
+    const body = z.object({ valor: z.coerce.number().min(0).max(99_999_999), observacao: z.string().max(300).nullable().optional() }).parse(req.body);
+    return cartoes.estornarLancamento(req.user!.companyId, idParam.parse(req.params).id, body.valor, body.observacao);
+  });
+
+  // ───── Conferência de pagamentos ─────
+  app.get('/cards/conferencia', async (req) => {
+    const q = filtroSchema.extend({
+      situacao: z.enum(['PENDENTES', 'ATRASADAS', 'QUITADAS', 'TODAS']).default('PENDENTES'),
+      take: z.coerce.number().min(1).max(200).default(60), skip: z.coerce.number().min(0).default(0),
+    }).parse(req.query);
+    return cartoes.conferencia(req.user!.companyId, q);
+  });
+  app.get('/cards/sales/:id/parcelas', async (req) => cartoes.parcelasDoLancamento(req.user!.companyId, idParam.parse(req.params).id));
+  app.post('/cards/sales/:id/parcelas/:numero', async (req) => {
+    const { id, numero } = z.object({ id: z.string().uuid(), numero: z.coerce.number().int().min(1).max(48) }).parse(req.params);
+    const body = z.object({ paga: z.boolean(), pagoEm: dataIso.nullable().optional() }).parse(req.body);
+    return cartoes.marcarParcela(req.user!.companyId, req.user!.id, id, numero, body);
+  });
+  app.post('/cards/conferencia/marcar-vencidas', async (req) => {
+    const body = z.object({ ate: dataIso, brandId: z.string().uuid().optional() }).parse(req.body);
+    return cartoes.marcarVencidasAte(req.user!.companyId, req.user!.id, body);
+  });
 
   // ───── Previsão, relatórios, dashboards, simulação ─────
   app.get('/cards/previsao', async (req) => {

@@ -169,15 +169,19 @@ async function montarLancamento(companyId: string, e: LancamentoEntrada) {
   };
 }
 
-type Venda = { id: string; saleDate: Date; amount: unknown; brandId: string | null; brandName: string; type: string; feePercent: unknown; settlementDays: number; installments: number; netAmount: unknown; firstDueDate: Date; notes: string | null };
+type Venda = { id: string; saleDate: Date; amount: unknown; brandId: string | null; brandName: string; type: string; feePercent: unknown; settlementDays: number; installments: number; netAmount: unknown; firstDueDate: Date; notes: string | null; status?: string; canceledAt?: Date | null; cancelReason?: string | null; refundAmount?: unknown; refundedAt?: Date | null; refundNote?: string | null };
 
 export const formatarLancamento = (v: Venda) => {
   const liquido = Number(v.netAmount);
   return {
     id: v.id, saleDate: dia(v.saleDate), amount: Number(v.amount), brandId: v.brandId, brandName: v.brandName, type: v.type,
     feePercent: Number(v.feePercent), installments: v.installments, netAmount: liquido,
-    installmentAmount: r2(liquido / v.installments), feeAmount: r2(Number(v.amount) - liquido),
+    installmentAmount: r2(liquido / v.installments), feeAmount: r2(Number(v.amount) - Number(v.refundAmount ?? 0) - liquido),
     firstDueDate: dia(v.firstDueDate), notes: v.notes,
+    status: v.status ?? 'ATIVA', canceledAt: v.canceledAt ? v.canceledAt.toISOString() : null, cancelReason: v.cancelReason ?? null,
+    /** Estorno (cancelamento parcial): valor bruto devolvido; `effectiveAmount` é o que sobrou da venda. */
+    refundAmount: Number(v.refundAmount ?? 0), refundedAt: v.refundedAt ? v.refundedAt.toISOString() : null, refundNote: v.refundNote ?? null,
+    effectiveAmount: r2(Number(v.amount) - Number(v.refundAmount ?? 0)),
   };
 };
 
@@ -186,16 +190,71 @@ export async function criarLancamento(companyId: string, userId: string, e: Lanc
   return formatarLancamento(await prisma.cardSale.create({ data: { ...data, companyId, createdById: userId } }));
 }
 
+/**
+ * Edita um lançamento. REGRA DA TAXA: o lançamento é calculado para sempre
+ * com a taxa e o prazo de quando foi cadastrado. Editar data, valor, parcelas
+ * ou observação NÃO puxa a taxa atual do cadastro. A taxa só é relida quando
+ * a pessoa troca a bandeira ou o tipo — aí vale a taxa atual do novo par.
+ */
 export async function atualizarLancamento(companyId: string, id: string, e: LancamentoEntrada) {
-  if (!(await prisma.cardSale.findFirst({ where: { id, companyId } }))) throw notFound('Lançamento não encontrado.');
+  const atual = await prisma.cardSale.findFirst({ where: { id, companyId } });
+  if (!atual) throw notFound('Lançamento não encontrado.');
+  if (atual.status === 'CANCELADA') throw conflict('Compra cancelada não pode ser editada. Reative antes.');
   const data = await montarLancamento(companyId, e);
-  return formatarLancamento(await prisma.cardSale.update({ where: { id }, data }));
+  const mesmoPar = atual.brandId === data.brandId && atual.type.trim().toUpperCase() === data.type.trim().toUpperCase();
+  const fee = mesmoPar ? Number(atual.feePercent) : data.feePercent;
+  const prazo = mesmoPar ? atual.settlementDays : data.settlementDays;
+  const estorno = Number(atual.refundAmount);
+  if (estorno >= data.amount) throw badRequest(`Este lançamento tem ${estorno.toFixed(2).replace('.', ',')} de estorno: o valor da venda precisa ser maior que isso.`);
+  return formatarLancamento(await prisma.cardSale.update({
+    where: { id },
+    data: {
+      ...data, feePercent: fee, settlementDays: prazo,
+      netAmount: r2((data.amount - estorno) * (1 - fee / 100)),
+      firstDueDate: somaDias(data.saleDate, prazo),
+      // diminuiu o nº de parcelas: as marcas de recebida das que deixaram de existir saem junto
+      payments: { deleteMany: { number: { gt: data.installments } } },
+    },
+  }));
 }
 
-export async function excluirLancamento(companyId: string, id: string) {
-  if (!(await prisma.cardSale.findFirst({ where: { id, companyId } }))) throw notFound('Lançamento não encontrado.');
-  await prisma.cardSale.delete({ where: { id } });
-  return { ok: true };
+/** Compra cancelada: sai das contas (totais, previsão, parcelas), mas fica no registro. Não há exclusão. */
+export async function cancelarLancamento(companyId: string, id: string, motivo?: string | null) {
+  const atual = await prisma.cardSale.findFirst({ where: { id, companyId } });
+  if (!atual) throw notFound('Lançamento não encontrado.');
+  if (atual.status === 'CANCELADA') throw conflict('Esta compra já está cancelada.');
+  return formatarLancamento(await prisma.cardSale.update({ where: { id }, data: { status: 'CANCELADA', canceledAt: new Date(), cancelReason: motivo?.trim() || null } }));
+}
+
+/** Desfaz um cancelamento marcado por engano. */
+export async function reativarLancamento(companyId: string, id: string) {
+  const atual = await prisma.cardSale.findFirst({ where: { id, companyId } });
+  if (!atual) throw notFound('Lançamento não encontrado.');
+  if (atual.status !== 'CANCELADA') throw conflict('Esta compra não está cancelada.');
+  return formatarLancamento(await prisma.cardSale.update({ where: { id }, data: { status: 'ATIVA', canceledAt: null, cancelReason: null } }));
+}
+
+/**
+ * Estorno = cancelamento PARCIAL: tira só um valor da venda (um dos itens foi
+ * devolvido, por exemplo). `valor` é o total estornado do lançamento; 0 desfaz
+ * o estorno. O líquido e as parcelas passam a valer sobre o que sobrou, com a
+ * mesma taxa do cadastro original.
+ */
+export async function estornarLancamento(companyId: string, id: string, valor: number, obs?: string | null) {
+  const atual = await prisma.cardSale.findFirst({ where: { id, companyId } });
+  if (!atual) throw notFound('Lançamento não encontrado.');
+  if (atual.status === 'CANCELADA') throw conflict('Compra cancelada não recebe estorno.');
+  const bruto = Number(atual.amount);
+  const v = r2(valor);
+  if (v < 0) throw badRequest('O valor do estorno não pode ser negativo.');
+  if (v >= bruto) throw badRequest('Estorno é parcial: para devolver a venda inteira, use "Compra cancelada".');
+  return formatarLancamento(await prisma.cardSale.update({
+    where: { id },
+    data: {
+      refundAmount: v, refundedAt: v > 0 ? new Date() : null, refundNote: v > 0 ? obs?.trim() || null : null,
+      netAmount: r2((bruto - v) * (1 - Number(atual.feePercent) / 100)),
+    },
+  }));
 }
 
 export interface Filtro { brandId?: string; from?: string; to?: string }
@@ -207,12 +266,20 @@ const ondeVendas = (companyId: string, f: Filtro) => ({
 
 export async function listarLancamentos(companyId: string, f: Filtro & { take: number; skip: number }) {
   const where = ondeVendas(companyId, f);
-  const [itens, total, soma] = await Promise.all([
+  const ativas = { ...where, status: 'ATIVA' };
+  const [itens, total, soma, canceladas] = await Promise.all([
     prisma.cardSale.findMany({ where, orderBy: [{ saleDate: 'desc' }, { createdAt: 'desc' }], take: f.take, skip: f.skip }),
     prisma.cardSale.count({ where }),
-    prisma.cardSale.aggregate({ where, _sum: { amount: true, netAmount: true } }),
+    prisma.cardSale.aggregate({ where: ativas, _sum: { amount: true, netAmount: true, refundAmount: true } }),
+    prisma.cardSale.count({ where: { ...where, status: 'CANCELADA' } }),
   ]);
-  return { total, somaVendas: Number(soma._sum.amount ?? 0), somaLiquido: Number(soma._sum.netAmount ?? 0), items: itens.map(formatarLancamento) };
+  const estornos = Number(soma._sum.refundAmount ?? 0);
+  return {
+    total, canceladas, somaEstornos: estornos,
+    /** Vendas ativas, já sem os estornos. */
+    somaVendas: r2(Number(soma._sum.amount ?? 0) - estornos), somaLiquido: Number(soma._sum.netAmount ?? 0),
+    items: itens.map(formatarLancamento),
+  };
 }
 
 /**
@@ -240,6 +307,11 @@ export async function importarLancamentos(companyId: string, userId: string, lin
 }
 
 // ─────────────────────────── parcelas ───────────────────────────
+/** As vendas que entram nas contas: só as ativas, com o valor bruto já descontado do estorno. */
+function queContam<T extends Venda>(vendas: T[]): T[] {
+  return vendas.filter((v) => (v.status ?? 'ATIVA') === 'ATIVA').map((v) => ({ ...v, amount: Number(v.amount) - Number(v.refundAmount ?? 0) }));
+}
+
 interface Parcela { vendaId: string; numero: number; de: number; data: Date; valor: number; brandId: string | null; brandName: string; type: string }
 
 function parcelasDe(v: Venda): Parcela[] {
@@ -293,7 +365,9 @@ function totais(vendas: Venda[]) {
  * vem sempre de todas.
  */
 export async function resumo(companyId: string, f: Filtro) {
-  const todas = await prisma.cardSale.findMany({ where: ondeVendas(companyId, { from: f.from, to: f.to }), orderBy: { saleDate: 'asc' } });
+  const brutas = await prisma.cardSale.findMany({ where: ondeVendas(companyId, { from: f.from, to: f.to }), orderBy: { saleDate: 'asc' } });
+  const todas = queContam(brutas);
+  const doFiltro = f.brandId ? brutas.filter((v) => v.brandId === f.brandId) : brutas;
   const vendas = f.brandId ? todas.filter((v) => v.brandId === f.brandId) : todas;
   const parcelas = vendas.flatMap(parcelasDe);
   const hoje = dia(new Date());
@@ -340,6 +414,9 @@ export async function resumo(companyId: string, f: Filtro) {
   for (const v of vendas) porTipo.set(v.type, [...(porTipo.get(v.type) ?? []), v]);
 
   return {
+    /** Compras canceladas e estornos do filtro — fora dos totais, mostrados à parte. */
+    canceladas: { quantidade: doFiltro.filter((v) => v.status === 'CANCELADA').length, valor: r2(doFiltro.filter((v) => v.status === 'CANCELADA').reduce((a, v) => a + Number(v.amount), 0)) },
+    estornos: { quantidade: doFiltro.filter((v) => v.status === 'ATIVA' && Number(v.refundAmount) > 0).length, valor: r2(doFiltro.filter((v) => v.status === 'ATIVA').reduce((a, v) => a + Number(v.refundAmount), 0)) },
     totais: totais(vendas),
     aReceber: r2(parcelas.filter((p) => dia(p.data) >= hoje).reduce((a, p) => a + p.valor, 0)),
     meses: meses.map((ym) => ({
@@ -362,7 +439,7 @@ const l2 = (lista: Venda[], fx: { min: number; max: number }) =>
  */
 export async function previsao(companyId: string, f: Filtro & { take: number; skip: number; mesInicial?: string; meses: number }) {
   const where = ondeVendas(companyId, f);
-  const todas = await prisma.cardSale.findMany({ where, orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }] });
+  const todas = queContam(await prisma.cardSale.findMany({ where, orderBy: [{ saleDate: 'asc' }, { createdAt: 'asc' }] }));
   const todasParcelas = todas.flatMap(parcelasDe);
   const inicio = f.mesInicial ?? mesDe(new Date());
   const colunas = mesesEntre(inicio, mesDe(somaMeses(paraData(`${inicio}-01`), f.meses - 1)));
@@ -386,9 +463,9 @@ export async function previsao(companyId: string, f: Filtro & { take: number; sk
 /** Detalhamento de recebimentos: parcela a parcela, num período de vencimento. */
 export async function recebimentos(companyId: string, f: { brandId?: string; from: string; to: string }) {
   // uma parcela pode vencer até 12+ meses depois da venda: busca com folga de 3 anos para trás
-  const vendas = await prisma.cardSale.findMany({
-    where: { companyId, ...(f.brandId ? { brandId: f.brandId } : {}), saleDate: { gte: somaMeses(paraData(f.from), -36), lte: paraData(f.to) } },
-  });
+  const vendas = queContam(await prisma.cardSale.findMany({
+    where: { companyId, status: 'ATIVA', ...(f.brandId ? { brandId: f.brandId } : {}), saleDate: { gte: somaMeses(paraData(f.from), -36), lte: paraData(f.to) } },
+  }));
   const itens = vendas.flatMap((v) => parcelasDe(v).map((p) => ({ ...p, saleDate: dia(v.saleDate), amount: Number(v.amount) })))
     .filter((p) => dia(p.data) >= f.from && dia(p.data) <= f.to)
     .sort((a, b) => a.data.getTime() - b.data.getTime());
@@ -427,4 +504,102 @@ export async function simularAdiantamento(companyId: string, f: { data: string; 
       mes: ym, rotulo: rotuloMes(ym), parcelas: c.parcelas, valor: r2(c.valor), desconto: r2(c.desconto), liquido: r2(c.valor - c.desconto),
     })),
   };
+}
+
+// ─────────────────────────── conferência de pagamentos ───────────────────────────
+type Situacao = 'QUITADA' | 'ATRASADA' | 'EM_DIA';
+
+/** Parcelas de um lançamento com a marca de recebida (ou não) de cada uma. */
+function parcelasConferidas(v: Venda, pagos: Map<number, Date>, hoje: string) {
+  return parcelasDe(v).map((p) => {
+    const pagoEm = pagos.get(p.numero);
+    return {
+      numero: p.numero, de: p.de, data: dia(p.data), valor: p.valor,
+      paga: !!pagoEm, pagoEm: pagoEm ? dia(pagoEm) : null,
+      atrasada: !pagoEm && dia(p.data) < hoje,
+    };
+  });
+}
+
+/**
+ * Aba "Pagamentos": um cartão por lançamento ativo, com quantas parcelas já
+ * foram conferidas como recebidas, a próxima a receber e se há atraso.
+ */
+export async function conferencia(companyId: string, f: Filtro & { situacao?: 'PENDENTES' | 'ATRASADAS' | 'QUITADAS' | 'TODAS'; take: number; skip: number }) {
+  const hoje = dia(new Date());
+  const vendas = queContam(await prisma.cardSale.findMany({ where: { ...ondeVendas(companyId, f), status: 'ATIVA' }, orderBy: [{ saleDate: 'desc' }, { createdAt: 'desc' }] }));
+  const pagos = await prisma.cardInstallmentPaid.findMany({ where: { sale: { companyId } }, select: { saleId: true, number: true, paidAt: true } });
+  const porVenda = new Map<string, Map<number, Date>>();
+  for (const p of pagos) { if (!porVenda.has(p.saleId)) porVenda.set(p.saleId, new Map()); porVenda.get(p.saleId)!.set(p.number, p.paidAt); }
+
+  const cartoes = vendas.map((v) => {
+    const ps = parcelasConferidas(v, porVenda.get(v.id) ?? new Map(), hoje);
+    const abertas = ps.filter((p) => !p.paga);
+    const situacao: Situacao = abertas.length === 0 ? 'QUITADA' : abertas.some((p) => p.atrasada) ? 'ATRASADA' : 'EM_DIA';
+    return {
+      ...formatarLancamento(v), situacao,
+      parcelasPagas: ps.length - abertas.length, parcelasAtrasadas: abertas.filter((p) => p.atrasada).length,
+      recebido: r2(ps.filter((p) => p.paga).reduce((a, p) => a + p.valor, 0)),
+      aReceber: r2(abertas.reduce((a, p) => a + p.valor, 0)),
+      proxima: abertas[0] ? { numero: abertas[0].numero, data: abertas[0].data, valor: abertas[0].valor } : null,
+    };
+  });
+  const contagem = {
+    pendentes: cartoes.filter((c) => c.situacao !== 'QUITADA').length,
+    atrasadas: cartoes.filter((c) => c.situacao === 'ATRASADA').length,
+    quitadas: cartoes.filter((c) => c.situacao === 'QUITADA').length,
+    todas: cartoes.length,
+  };
+  const sit = f.situacao ?? 'PENDENTES';
+  const filtrados = cartoes.filter((c) => sit === 'TODAS' || (sit === 'PENDENTES' && c.situacao !== 'QUITADA') || (sit === 'ATRASADAS' && c.situacao === 'ATRASADA') || (sit === 'QUITADAS' && c.situacao === 'QUITADA'));
+  // quem está atrasado aparece primeiro; depois, pela próxima parcela
+  if (sit !== 'QUITADAS') filtrados.sort((a, b) => (a.proxima?.data ?? '9999').localeCompare(b.proxima?.data ?? '9999'));
+  return {
+    contagem, total: filtrados.length,
+    aReceber: r2(filtrados.reduce((a, c) => a + c.aReceber, 0)),
+    atrasado: r2(cartoes.reduce((a, c) => a + (c.situacao === 'ATRASADA' ? c.aReceber : 0), 0)),
+    items: filtrados.slice(f.skip, f.skip + f.take),
+  };
+}
+
+/** O calendário de um lançamento: todas as parcelas, com data, valor e se já foi conferida como recebida. */
+export async function parcelasDoLancamento(companyId: string, id: string) {
+  const v = await prisma.cardSale.findFirst({ where: { id, companyId }, include: { payments: true } });
+  if (!v) throw notFound('Lançamento não encontrado.');
+  const [efetiva] = queContam([{ ...v, status: 'ATIVA' }]);
+  const pagos = new Map(v.payments.map((p) => [p.number, p.paidAt]));
+  return { lancamento: formatarLancamento(v), parcelas: parcelasConferidas(efetiva!, pagos, dia(new Date())) };
+}
+
+/** Marca (ou desmarca) uma parcela como recebida. */
+export async function marcarParcela(companyId: string, userId: string, id: string, numero: number, dados: { paga: boolean; pagoEm?: string | null }) {
+  const v = await prisma.cardSale.findFirst({ where: { id, companyId } });
+  if (!v) throw notFound('Lançamento não encontrado.');
+  if (v.status === 'CANCELADA') throw conflict('Compra cancelada não tem parcelas a conferir.');
+  if (numero < 1 || numero > v.installments) throw badRequest(`Este lançamento tem ${v.installments} parcela(s).`);
+  if (dados.paga) {
+    const paidAt = paraData(dados.pagoEm ?? dia(new Date()));
+    await prisma.cardInstallmentPaid.upsert({
+      where: { saleId_number: { saleId: id, number: numero } },
+      create: { saleId: id, number: numero, paidAt, createdById: userId },
+      update: { paidAt },
+    });
+  } else {
+    await prisma.cardInstallmentPaid.deleteMany({ where: { saleId: id, number: numero } });
+  }
+  return parcelasDoLancamento(companyId, id);
+}
+
+/**
+ * Marca como recebidas, de uma vez, todas as parcelas vencidas até `ate` que
+ * ainda não foram conferidas — para pôr em dia o histórico importado da planilha.
+ */
+export async function marcarVencidasAte(companyId: string, userId: string, f: { ate: string; brandId?: string }) {
+  const vendas = queContam(await prisma.cardSale.findMany({ where: { companyId, status: 'ATIVA', ...(f.brandId ? { brandId: f.brandId } : {}) } }));
+  const ja = new Set((await prisma.cardInstallmentPaid.findMany({ where: { sale: { companyId } }, select: { saleId: true, number: true } })).map((p) => `${p.saleId}:${p.number}`));
+  const novos = vendas.flatMap((v) => parcelasDe(v)
+    .filter((p) => dia(p.data) <= f.ate && !ja.has(`${v.id}:${p.numero}`))
+    .map((p) => ({ saleId: v.id, number: p.numero, paidAt: p.data, createdById: userId })));
+  if (novos.length) await prisma.cardInstallmentPaid.createMany({ data: novos, skipDuplicates: true });
+  return { marcadas: novos.length };
 }

@@ -155,7 +155,60 @@ async function main() {
   // editar / excluir lançamento e bandeira
   const edit = await req('PUT', `/cards/sales/${cred.id}`, { saleDate: '2024-11-19', amount: 300, brandId: visa.id, type: 'CREDITO' }, owner);
   check('editar lançamento recalcula com a taxa da nova bandeira', edit.status === 200 && edit.data.brandName === 'REDE VISA' && perto(edit.data.netAmount, 300 * (1 - 0.0189)), edit.data);
-  check('excluir lançamento', (await req('DELETE', `/cards/sales/${deb.id}`, undefined, owner)).status === 200);
+  // ───── 01/12 (2ª leva): sem exclusão; compra cancelada, estorno, taxa congelada, conferência ─────
+  check('lançamento NÃO pode ser excluído (rota não existe)', (await req('DELETE', `/cards/sales/${deb.id}`, undefined, owner)).status === 404);
+
+  // taxa congelada: reajuste no cadastro + edição do lançamento NÃO puxam a taxa nova
+  const visaAgora = (await req('GET', '/cards/brands', undefined, owner)).data.find((b) => b.id === visa.id);
+  await req('PUT', `/cards/brands/${visa.id}`, { rates: visaAgora.rates.map((r) => (r.type === '2 A 6' ? { ...r, feePercent: 9, settlementDays: 45 } : r)) }, owner);
+  const semTocar = (await req('GET', `/cards/sales?brandId=${visa.id}`, undefined, owner)).data.items.find((l) => l.id === visa2.id);
+  check('reajuste da taxa não muda lançamento já feito', semTocar.feePercent === 2.29 && perto(semTocar.netAmount, 244.28) && semTocar.firstDueDate === '2024-12-23', semTocar);
+  const editado = (await req('PUT', `/cards/sales/${visa2.id}`, { saleDate: '2024-11-23', amount: 300, brandId: visa.id, type: '2 A 6', installments: 3, notes: 'valor corrigido' }, owner)).data;
+  check('editar valor/parcelas mantém a taxa e o prazo de quando foi lançado', editado.feePercent === 2.29 && perto(editado.netAmount, 300 * (1 - 0.0229)) && editado.firstDueDate === '2024-12-23' && editado.installments === 3, editado);
+  const novo = (await lanca({ saleDate: '2024-11-23', amount: 100, brandId: visa.id, type: '2 A 6', installments: 2 })).data;
+  check('lançamento NOVO usa a taxa nova', novo.feePercent === 9 && perto(novo.netAmount, 91) && novo.firstDueDate === '2025-01-07', novo);
+  const trocou = (await req('PUT', `/cards/sales/${novo.id}`, { saleDate: '2024-11-23', amount: 100, brandId: visa.id, type: 'DÉBITO' }, owner)).data;
+  check('trocar o tipo na edição usa a taxa atual do novo tipo', trocou.type === 'DÉBITO' && trocou.feePercent === 0.9 && trocou.installments === 1, trocou);
+
+  // estorno (cancelamento parcial)
+  const antesEst = (await req('GET', '/cards/resumo', undefined, owner)).data.totais;
+  const est = await req('POST', `/cards/sales/${visa2.id}/estorno`, { valor: 100, observacao: 'devolveu 1 item' }, owner);
+  check('estorno parcial: líquido e parcela sobre o que sobrou, mesma taxa', est.status === 200 && est.data.refundAmount === 100 && est.data.effectiveAmount === 200 && perto(est.data.netAmount, 200 * (1 - 0.0229)) && perto(est.data.installmentAmount, est.data.netAmount / 3) && est.data.amount === 300, est.data);
+  const depoisEst = (await req('GET', '/cards/resumo', undefined, owner)).data;
+  check('estorno sai do total de vendas e aparece à parte', perto(antesEst.bruto - depoisEst.totais.bruto, 100) && depoisEst.estornos.quantidade === 1 && perto(depoisEst.estornos.valor, 100), depoisEst.estornos);
+  check('estorno do valor inteiro é recusado (é compra cancelada)', (await req('POST', `/cards/sales/${visa2.id}/estorno`, { valor: 300 }, owner)).status === 400);
+  check('editar para valor menor que o estorno é recusado', (await req('PUT', `/cards/sales/${visa2.id}`, { saleDate: '2024-11-23', amount: 90, brandId: visa.id, type: '2 A 6', installments: 3 }, owner)).status === 400);
+  const desfez = (await req('POST', `/cards/sales/${visa2.id}/estorno`, { valor: 0 }, owner)).data;
+  check('estorno zero desfaz o estorno', desfez.refundAmount === 0 && perto(desfez.netAmount, 300 * (1 - 0.0229)), desfez);
+
+  // compra cancelada
+  const antesCanc = (await req('GET', '/cards/resumo', undefined, owner)).data;
+  const canc = await req('POST', `/cards/sales/${deb.id}/cancelar`, { motivo: 'cliente desistiu' }, owner);
+  check('compra cancelada', canc.status === 200 && canc.data.status === 'CANCELADA' && canc.data.cancelReason === 'cliente desistiu', canc.data);
+  const depoisCanc = (await req('GET', '/cards/resumo', undefined, owner)).data;
+  check('cancelada sai dos totais e aparece à parte', depoisCanc.totais.quantidade === antesCanc.totais.quantidade - 1 && perto(antesCanc.totais.bruto - depoisCanc.totais.bruto, 11) && depoisCanc.canceladas.quantidade === 1, depoisCanc.canceladas);
+  const noReg = (await req('GET', `/cards/sales?brandId=${master.id}`, undefined, owner)).data;
+  check('cancelada continua no registro, marcada', noReg.items.some((l) => l.id === deb.id && l.status === 'CANCELADA') && noReg.canceladas === 1, noReg.canceladas);
+  check('cancelada não pode ser editada nem estornada (409)', (await req('PUT', `/cards/sales/${deb.id}`, { saleDate: '2024-11-21', amount: 12, brandId: master.id, type: 'DÉBITO' }, owner)).status === 409 && (await req('POST', `/cards/sales/${deb.id}/estorno`, { valor: 1 }, owner)).status === 409);
+  check('reativar desfaz o cancelamento', (await req('POST', `/cards/sales/${deb.id}/reativar`, {}, owner)).data.status === 'ATIVA' && (await req('GET', '/cards/resumo', undefined, owner)).data.totais.quantidade === antesCanc.totais.quantidade);
+  await req('POST', `/cards/sales/${deb.id}/cancelar`, {}, owner);
+
+  // conferência de pagamentos
+  const cal = (await req('GET', `/cards/sales/${dez.id}/parcelas`, undefined, owner)).data;
+  check('calendário do lançamento: 10 parcelas com data e valor', cal.parcelas.length === 10 && cal.parcelas[0].data === '2024-04-04' && cal.parcelas[9].data === '2025-01-04' && cal.parcelas.every((p) => !p.paga && p.atrasada), cal.parcelas[0]);
+  const m1 = (await req('POST', `/cards/sales/${dez.id}/parcelas/1`, { paga: true, pagoEm: '2024-04-05' }, owner)).data;
+  check('marcar parcela como recebida', m1.parcelas[0].paga && m1.parcelas[0].pagoEm === '2024-04-05' && !m1.parcelas[1].paga, m1.parcelas[0]);
+  const conf = (await req('GET', '/cards/conferencia?situacao=TODAS', undefined, owner)).data;
+  const cDez = conf.items.find((c) => c.id === dez.id);
+  check('conferência: cartão com 1/10 recebida, próxima = parcela 2, atrasada', cDez.parcelasPagas === 1 && cDez.proxima.numero === 2 && cDez.situacao === 'ATRASADA' && perto(cDez.recebido + cDez.aReceber, dez.netAmount), cDez);
+  check('conferência não lista compra cancelada', !conf.items.some((c) => c.id === deb.id));
+  check('desmarcar parcela', (await req('POST', `/cards/sales/${dez.id}/parcelas/1`, { paga: false }, owner)).data.parcelas[0].paga === false);
+  check('parcela que não existe é recusada', (await req('POST', `/cards/sales/${dez.id}/parcelas/11`, { paga: true }, owner)).status === 400);
+  const lote = (await req('POST', '/cards/conferencia/marcar-vencidas', { ate: '2024-12-31' }, owner)).data;
+  const conf2 = (await req('GET', '/cards/conferencia?situacao=TODAS', undefined, owner)).data;
+  check('marcar vencidas até uma data: 9 das 10 parcelas da venda em 10×', lote.marcadas > 0 && conf2.items.find((c) => c.id === dez.id).parcelasPagas === 9, { lote, p: conf2.items.find((c) => c.id === dez.id).parcelasPagas });
+  check('conferência: contagem por situação fecha', conf2.contagem.pendentes + conf2.contagem.quitadas === conf2.contagem.todas && (await req('GET', '/cards/conferencia?situacao=QUITADAS', undefined, owner)).data.items.every((c) => c.situacao === 'QUITADA'), conf2.contagem);
+  check('operadora não acessa a conferência (403)', (await req('GET', '/cards/conferencia', undefined, operadora.token)).status === 403);
   const exMaster = (await req('DELETE', `/cards/brands/${master.id}`, undefined, owner)).data;
   check('bandeira com lançamentos é só desativada', exMaster.desativada === true && (await req('GET', '/cards/brands', undefined, owner)).data.find((b) => b.id === master.id).active === false, exMaster);
   const elo = bandeiras.find((b) => b.name === 'REDE ELO');

@@ -23,10 +23,12 @@ interface Lancamento {
   id: string; saleDate: string; amount: number; brandId: string | null; brandName: string; type: string;
   feePercent: number; installments: number; netAmount: number; installmentAmount: number; feeAmount: number;
   firstDueDate: string; notes: string | null;
+  status: 'ATIVA' | 'CANCELADA'; cancelReason: string | null; refundAmount: number; refundNote: string | null; effectiveAmount: number;
 }
 interface Totais { quantidade: number; bruto: number; liquido: number; taxas: number; umaParcela: number; duasOuMais: number; taxaMedia: number }
 interface Resumo {
   totais: Totais; aReceber: number;
+  canceladas: { quantidade: number; valor: number }; estornos: { quantidade: number; valor: number };
   meses: { mes: string; rotulo: string; vendas: number; liquido: number; qtdVendas: number; recebimentos: number; qtdParcelas: number; aReceber: number }[];
   tipos: ({ type: string } & Totais)[];
   faixas: { rotulo: string; bruto: number; qtd: number }[];
@@ -100,8 +102,8 @@ function FiltroBandeira({ bandeiras, valor, onChange, rotulo = 'Escolha uma band
 }
 
 // ═══════════════════════════ página ═══════════════════════════
-type Secao = 'cadastro' | 'lancamentos' | 'relatorios' | 'simulacao' | 'dashboards';
-const SECOES = [['cadastro', 'Cadastro de cartões'], ['lancamentos', 'Lançamentos'], ['relatorios', 'Relatórios'], ['simulacao', 'Simulação de adiantamentos'], ['dashboards', 'Dashboards']] as const;
+type Secao = 'cadastro' | 'lancamentos' | 'pagamentos' | 'relatorios' | 'simulacao' | 'dashboards';
+const SECOES = [['cadastro', 'Cadastro de cartões'], ['lancamentos', 'Lançamentos'], ['pagamentos', 'Pagamentos'], ['relatorios', 'Relatórios'], ['simulacao', 'Simulação de adiantamentos'], ['dashboards', 'Dashboards']] as const;
 
 export default function Cartoes() {
   const [secao, setSecao] = useState<Secao>('lancamentos');
@@ -128,6 +130,7 @@ export default function Cartoes() {
           {bandeiras.length > 0 && secao === 'lancamentos' && <Lancamentos bandeiras={bandeiras} />}
           {bandeiras.length > 0 && secao === 'relatorios' && <Relatorios bandeiras={bandeiras} />}
           {bandeiras.length > 0 && secao === 'simulacao' && <Simulacao bandeiras={bandeiras} />}
+          {bandeiras.length > 0 && secao === 'pagamentos' && <Pagamentos bandeiras={bandeiras} />}
           {bandeiras.length > 0 && secao === 'dashboards' && <Dashboards bandeiras={bandeiras} />}
         </>
       )}
@@ -292,10 +295,14 @@ function Registro({ bandeiras }: { bandeiras: Bandeira[] }) {
   const ativas = bandeiras.filter((b) => b.active);
   const [form, setForm] = useState({ ...FORM_VAZIO, brandId: ativas[0]?.id ?? '', type: ativas[0]?.rates[0]?.type ?? '' });
   const [editId, setEditId] = useState<string | null>(null);
-  const [dados, setDados] = useState<{ total: number; somaVendas: number; somaLiquido: number; items: Lancamento[] } | null>(null);
+  const [dados, setDados] = useState<{ total: number; canceladas: number; somaEstornos: number; somaVendas: number; somaLiquido: number; items: Lancamento[] } | null>(null);
   const [filtro, setFiltro] = useState({ brandId: '', from: '', to: '' });
   const [importar, setImportar] = useState(false);
-  const [excluindo, setExcluindo] = useState<Lancamento | null>(null);
+  /** Lançamento não é excluído: ou a compra é cancelada, ou parte dela é estornada. */
+  const [cancelando, setCancelando] = useState<Lancamento | null>(null);
+  const [motivo, setMotivo] = useState('');
+  const [estornando, setEstornando] = useState<Lancamento | null>(null);
+  const [estorno, setEstorno] = useState({ valor: '', obs: '' });
   const [ocupado, setOcupado] = useState(false);
 
   const carregar = useCallback(async (mais = false) => {
@@ -341,16 +348,27 @@ function Registro({ bandeiras }: { bandeiras: Bandeira[] }) {
     document.querySelector('main')?.scrollTo({ top: 0 });
   };
 
-  const excluir = async () => {
-    if (!excluindo) return;
-    try { await api.del(`/cards/sales/${excluindo.id}`); toast({ kind: 'ok', title: 'Lançamento excluído' }); await carregar(); }
-    catch (err) { toast({ kind: 'err', title: 'Não foi possível excluir', body: erro(err) }); }
-    setExcluindo(null);
+  const acao = async (fn: () => Promise<unknown>, ok: string) => {
+    setOcupado(true);
+    try { await fn(); toast({ kind: 'ok', title: ok }); await carregar(); return true; }
+    catch (err) { toast({ kind: 'err', title: 'Não foi possível', body: erro(err) }); return false; }
+    finally { setOcupado(false); }
+  };
+  const cancelar = async () => {
+    if (!cancelando) return;
+    if (await acao(() => api.post(`/cards/sales/${cancelando.id}/cancelar`, { motivo: motivo || null }), 'Compra cancelada')) { setCancelando(null); setMotivo(''); }
+  };
+  const reativar = (l: Lancamento) => acao(() => api.post(`/cards/sales/${l.id}/reativar`, {}), 'Compra reativada');
+  const valorEstorno = Number(estorno.valor.replace(/\./g, '').replace(',', '.'));
+  const estornar = async (valor: number) => {
+    if (!estornando) return;
+    if (Number.isNaN(valor) || valor < 0) return toast({ kind: 'err', title: 'Informe o valor do estorno' });
+    if (await acao(() => api.post(`/cards/sales/${estornando.id}/estorno`, { valor, observacao: estorno.obs || null }), valor > 0 ? 'Estorno registrado' : 'Estorno desfeito')) setEstornando(null);
   };
 
   return (
     <>
-      <Bloco titulo={editId ? 'Editar lançamento' : 'Lançar venda'} sub="Taxa, valor líquido, valor da parcela e data da 1ª parcela saem do cadastro da bandeira.">
+      <Bloco titulo={editId ? 'Editar lançamento' : 'Lançar venda'} sub={editId ? 'A taxa e o prazo continuam os de quando a venda foi lançada. Só mudam se você trocar a bandeira ou o tipo.' : 'Taxa, valor líquido, valor da parcela e data da 1ª parcela saem do cadastro da bandeira no momento do lançamento e não mudam se a taxa for reajustada depois.'}>
         <form onSubmit={salvar} className="px-5 pb-5">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[150px_150px_minmax(0,1.3fr)_minmax(0,1fr)_120px]">
             <Field label="Data da venda" required><Input type="date" required value={form.saleDate} onChange={(e) => setForm({ ...form, saleDate: e.target.value })} /></Field>
@@ -390,7 +408,7 @@ function Registro({ bandeiras }: { bandeiras: Bandeira[] }) {
         </form>
       </Bloco>
 
-      <Bloco titulo="Registro" sub={dados ? `${int(dados.total)} lançamento(s) · vendas ${brl(dados.somaVendas)} · líquido ${brl(dados.somaLiquido)}` : undefined}
+      <Bloco titulo="Registro" sub={dados ? `${int(dados.total)} lançamento(s) · vendas ${brl(dados.somaVendas)} · líquido ${brl(dados.somaLiquido)}${dados.somaEstornos ? ` · estornos ${brl(dados.somaEstornos)}` : ''}${dados.canceladas ? ` · ${int(dados.canceladas)} cancelada(s), fora da soma` : ''}` : undefined}
         acao={<div className="flex flex-wrap items-end gap-2">
           <FiltroBandeira bandeiras={bandeiras} valor={filtro.brandId} onChange={(v) => setFiltro({ ...filtro, brandId: v })} rotulo="Bandeira" />
           <label className="text-[13px] font-semibold">De<input type="date" className="field h-10 w-[150px]" value={filtro.from} onChange={(e) => setFiltro({ ...filtro, from: e.target.value })} /></label>
@@ -406,16 +424,33 @@ function Registro({ bandeiras }: { bandeiras: Bandeira[] }) {
               </tr></thead>
               <tbody className="divide-y divide-line">
                 {dados.items.map((l) => (
-                  <tr key={l.id} className={cx(editId === l.id && 'bg-brand-soft')}>
-                    <td className="td tnum">{dataBr(l.saleDate)}</td><td className="td text-right tnum">{brl(l.amount)}</td><td className="td">{l.brandName}</td><td className="td">{l.type}</td>
-                    <td className="td text-right tnum">{pct(l.feePercent)}</td><td className="td text-center tnum">{l.installments}</td><td className="td text-right tnum">{brl(l.netAmount)}</td>
-                    <td className="td text-right tnum">{brl(l.installmentAmount)}</td><td className="td tnum">{dataBr(l.firstDueDate)}</td>
-                    <td className="td max-w-[220px] truncate text-muted" title={l.notes ?? undefined}>{l.notes ?? ''}</td>
+                  <tr key={l.id} className={cx(editId === l.id && 'bg-brand-soft', l.status === 'CANCELADA' && 'text-muted')}>
+                    <td className="td tnum">{dataBr(l.saleDate)}</td>
+                    <td className="td text-right tnum">
+                      <span className={cx(l.status === 'CANCELADA' && 'line-through')}>{brl(l.amount)}</span>
+                      {l.refundAmount > 0 && <span className="block text-[12.5px] text-[color:var(--x-critico)]">estorno −{brl(l.refundAmount)}</span>}
+                    </td>
+                    <td className="td">{l.brandName}</td><td className="td">{l.type}</td>
+                    <td className="td text-right tnum">{pct(l.feePercent)}</td><td className="td text-center tnum">{l.installments}</td>
+                    <td className="td text-right tnum">{l.status === 'CANCELADA' ? '—' : brl(l.netAmount)}</td>
+                    <td className="td text-right tnum">{l.status === 'CANCELADA' ? '—' : brl(l.installmentAmount)}</td><td className="td tnum">{dataBr(l.firstDueDate)}</td>
+                    <td className="td max-w-[220px] whitespace-normal text-muted">
+                      {l.status === 'CANCELADA' && <span className="chip bg-danger/15 text-danger">compra cancelada</span>}
+                      {l.status === 'CANCELADA' && l.cancelReason ? ` ${l.cancelReason}` : ''}
+                      {l.refundAmount > 0 && l.status !== 'CANCELADA' && <span className="chip bg-warn/15 text-[color:var(--x-critico)]">estornado em parte</span>}
+                      {l.refundNote && l.status !== 'CANCELADA' ? ` ${l.refundNote}` : ''}
+                      {l.notes ? <span className="block">{l.notes}</span> : null}
+                    </td>
                     <td className="td text-right">
-                      <div className="flex justify-end gap-1">
-                        <button className="grid h-9 w-9 place-items-center rounded-lg hover:bg-bg" onClick={() => editar(l)} aria-label={`Editar lançamento de ${dataBr(l.saleDate)}, ${brl(l.amount)}`}><Pencil size={15} aria-hidden /></button>
-                        <button className="grid h-9 w-9 place-items-center rounded-lg text-danger hover:bg-bg" onClick={() => setExcluindo(l)} aria-label={`Excluir lançamento de ${dataBr(l.saleDate)}, ${brl(l.amount)}`}><Trash2 size={15} aria-hidden /></button>
-                      </div>
+                      {l.status === 'CANCELADA' ? (
+                        <button className="min-h-[36px] text-[14px] underline hover:text-brand" disabled={ocupado} onClick={() => void reativar(l)}>Reativar</button>
+                      ) : (
+                        <div className="flex justify-end gap-3 text-[14px]">
+                          <button className="min-h-[36px] underline hover:text-brand" onClick={() => editar(l)} aria-label={`Editar lançamento de ${dataBr(l.saleDate)}, ${brl(l.amount)}`}>Editar</button>
+                          <button className="min-h-[36px] underline hover:text-brand" onClick={() => { setEstornando(l); setEstorno({ valor: l.refundAmount ? l.refundAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', obs: l.refundNote ?? '' }); }} aria-label={`Estornar parte do lançamento de ${dataBr(l.saleDate)}, ${brl(l.amount)}`}>Estornar</button>
+                          <button className="min-h-[36px] text-danger underline" onClick={() => { setCancelando(l); setMotivo(''); }} aria-label={`Cancelar a compra de ${dataBr(l.saleDate)}, ${brl(l.amount)}`}>Cancelar compra</button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -426,12 +461,43 @@ function Registro({ bandeiras }: { bandeiras: Bandeira[] }) {
         )}
       </Bloco>
 
-      <Modal open={!!excluindo} onClose={() => setExcluindo(null)} title="Excluir lançamento">
-        {excluindo && (
+      <Modal open={!!cancelando} onClose={() => setCancelando(null)} title="Marcar como compra cancelada">
+        {cancelando && (
           <div className="space-y-4">
-            <p className="text-[14px] text-muted">A venda de <strong className="text-ink">{dataBr(excluindo.saleDate)}</strong>, {brl(excluindo.amount)} ({excluindo.brandName}, {excluindo.type}) sai do registro e as parcelas dela somem da previsão.</p>
-            <div className="flex justify-end gap-2"><button className="btn-ghost" onClick={() => setExcluindo(null)}>Cancelar</button><button className="btn-danger" onClick={() => void excluir()}>Excluir</button></div>
+            <p className="text-[14px] leading-relaxed text-muted">
+              A venda de <strong className="text-ink">{dataBr(cancelando.saleDate)}</strong>, {brl(cancelando.amount)} ({cancelando.brandName}, {cancelando.type}) continua no registro, marcada como cancelada, e sai dos totais, da previsão e das parcelas a receber. Dá para reativar depois.
+            </p>
+            <Field label="Motivo (opcional)"><Input value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={300} placeholder="Ex.: cliente desistiu" /></Field>
+            <p className="text-[13px] text-muted">Devolveu só um dos itens? Use <b className="text-ink">Estornar</b>, que tira apenas o valor devolvido.</p>
+            <div className="flex justify-end gap-2"><button className="btn-ghost" onClick={() => setCancelando(null)}>Voltar</button><button className="btn-danger" disabled={ocupado} onClick={() => void cancelar()}>Marcar como cancelada</button></div>
           </div>
+        )}
+      </Modal>
+
+      <Modal open={!!estornando} onClose={() => setEstornando(null)} title="Estorno (cancelamento parcial)">
+        {estornando && (
+          <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void estornar(valorEstorno); }}>
+            <p className="text-[14px] leading-relaxed text-muted">
+              Venda de <strong className="text-ink">{dataBr(estornando.saleDate)}</strong>, {brl(estornando.amount)} ({estornando.brandName}, {estornando.type}, {estornando.installments}×). Informe o valor devolvido ao cliente: a venda fica marcada como estornada em parte e as parcelas passam a valer sobre o que sobrou, com a mesma taxa ({pct(estornando.feePercent)}).
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Valor estornado (R$)" required hint="Total devolvido desta venda"><Input required inputMode="decimal" value={estorno.valor} onChange={(e) => setEstorno({ ...estorno, valor: e.target.value })} placeholder="0,00" /></Field>
+              <Field label="Observação"><Input value={estorno.obs} onChange={(e) => setEstorno({ ...estorno, obs: e.target.value })} maxLength={300} placeholder="Ex.: devolveu 1 registro" /></Field>
+            </div>
+            {valorEstorno > 0 && valorEstorno < estornando.amount && (
+              <dl className="grid grid-cols-3 gap-3 rounded-xl bg-bg px-4 py-3 text-[14px]" aria-live="polite">
+                <div><dt className="text-[13px] text-muted">Fica de venda</dt><dd className="font-bold tnum">{brl(estornando.amount - valorEstorno)}</dd></div>
+                <div><dt className="text-[13px] text-muted">Novo líquido</dt><dd className="font-bold tnum">{brl((estornando.amount - valorEstorno) * (1 - estornando.feePercent / 100))}</dd></div>
+                <div><dt className="text-[13px] text-muted">Nova parcela</dt><dd className="font-bold tnum">{estornando.installments}× {brl(((estornando.amount - valorEstorno) * (1 - estornando.feePercent / 100)) / estornando.installments)}</dd></div>
+              </dl>
+            )}
+            {valorEstorno >= estornando.amount && <p role="alert" className="text-[14px] font-semibold text-danger">Estorno é parcial. Para devolver a venda inteira, use "Cancelar compra".</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              {estornando.refundAmount > 0 && <button type="button" className="btn-ghost mr-auto" disabled={ocupado} onClick={() => void estornar(0)}>Desfazer estorno</button>}
+              <button type="button" className="btn-ghost" onClick={() => setEstornando(null)}>Voltar</button>
+              <button type="submit" className="btn-primary" disabled={ocupado || !(valorEstorno > 0) || valorEstorno >= estornando.amount}>Registrar estorno</button>
+            </div>
+          </form>
         )}
       </Modal>
       <ImportarPlanilha aberto={importar} fechar={() => setImportar(false)} feito={() => void carregar()} />
@@ -548,6 +614,200 @@ function Previsao({ bandeiras }: { bandeiras: Bandeira[] }) {
         </div>
       )}
     </Bloco>
+  );
+}
+
+// ═══════════════════════════ Pagamentos (conferência) ═══════════════════════════
+interface CartaoConf extends Lancamento {
+  situacao: 'QUITADA' | 'ATRASADA' | 'EM_DIA'; parcelasPagas: number; parcelasAtrasadas: number; recebido: number; aReceber: number;
+  proxima: { numero: number; data: string; valor: number } | null;
+}
+interface ParcelaConf { numero: number; de: number; data: string; valor: number; paga: boolean; pagoEm: string | null; atrasada: boolean }
+type Situ = 'PENDENTES' | 'ATRASADAS' | 'QUITADAS' | 'TODAS';
+const SITUACAO = { QUITADA: ['Recebida', 'bg-ok/15 text-ok'], ATRASADA: ['Atrasada', 'bg-danger/15 text-danger'], EM_DIA: ['A receber', 'bg-line/70 text-ink'] } as const;
+
+function Pagamentos({ bandeiras }: { bandeiras: Bandeira[] }) {
+  const toast = useToast();
+  const [situ, setSitu] = useState<Situ>('PENDENTES');
+  const [brandId, setBrandId] = useState('');
+  const [qtd, setQtd] = useState(60);
+  const [dados, setDados] = useState<{ contagem: { pendentes: number; atrasadas: number; quitadas: number; todas: number }; total: number; aReceber: number; atrasado: number; items: CartaoConf[] } | null>(null);
+  const [aberto, setAberto] = useState<CartaoConf | null>(null);
+  const [lote, setLote] = useState(false);
+  const [ate, setAte] = useState(hojeIso());
+
+  const carregar = useCallback(async () => {
+    const q = new URLSearchParams({ situacao: situ, take: String(qtd) }); if (brandId) q.set('brandId', brandId);
+    setDados(await api.get<NonNullable<typeof dados>>(`/cards/conferencia?${q}`));
+  }, [situ, brandId, qtd]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  const marcarLote = async () => {
+    try {
+      const r = await api.post<{ marcadas: number }>('/cards/conferencia/marcar-vencidas', { ate, ...(brandId ? { brandId } : {}) });
+      toast({ kind: 'ok', title: `${int(r.marcadas)} parcela(s) marcada(s) como recebida(s)` });
+      setLote(false); await carregar();
+    } catch (err) { toast({ kind: 'err', title: 'Não foi possível marcar', body: erro(err) }); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Abas pequeno valor={situ} onChange={(v) => { setSitu(v); setQtd(60); }} rotulo="Situação do pagamento"
+          itens={[['PENDENTES', `Pendentes${dados ? ` (${dados.contagem.pendentes})` : ''}`], ['ATRASADAS', `Atrasadas${dados ? ` (${dados.contagem.atrasadas})` : ''}`], ['QUITADAS', `Recebidas${dados ? ` (${dados.contagem.quitadas})` : ''}`], ['TODAS', 'Todas']] as const} />
+        <div className="flex flex-wrap items-center gap-3">
+          <FiltroBandeira bandeiras={bandeiras} valor={brandId} onChange={setBrandId} rotulo="Bandeira" />
+          <button className="btn-ghost h-10" onClick={() => setLote(true)}>Marcar vencidas como recebidas</button>
+        </div>
+      </div>
+      {!dados ? <Spinner /> : (
+        <>
+          <p className="text-[14px] text-muted" aria-live="polite">
+            {int(dados.total)} registro(s) · a receber <b className="text-ink tnum">{brl(dados.aReceber)}</b>
+            {dados.atrasado > 0 && <> · vencido e ainda não conferido <b className="text-danger tnum">{brl(dados.atrasado)}</b></>}. Clique num registro para ver o calendário das parcelas e marcar o que já caiu na conta.
+          </p>
+          {dados.items.length === 0 ? <div className="card"><Empty title="Nenhum registro nesta situação" body="Troque o filtro acima." /></div> : (
+            <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {dados.items.map((c) => (
+                <li key={c.id}>
+                  <button type="button" onClick={() => setAberto(c)} className="card block w-full border border-transparent px-4 py-3.5 text-left hover:border-ink"
+                    aria-label={`Abrir calendário da venda de ${dataBr(c.saleDate)}, ${brl(c.effectiveAmount)}, ${c.brandName}`}>
+                    <span className="flex items-start justify-between gap-2">
+                      <span>
+                        <span className="block font-display text-[18px] font-bold tnum">{brl(c.effectiveAmount)}</span>
+                        <span className="block text-[13.5px] text-muted">Venda de {dataBr(c.saleDate)} · {c.brandName} · {c.type}</span>
+                      </span>
+                      <span className={cx('chip shrink-0', SITUACAO[c.situacao][1])}>{SITUACAO[c.situacao][0]}</span>
+                    </span>
+                    <span className="mt-2.5 block h-2 overflow-hidden rounded bg-[color:var(--x-grade)]" aria-hidden><span className="block h-2 rounded bg-ok" style={{ width: `${Math.round((c.parcelasPagas / c.installments) * 100)}%` }} /></span>
+                    <span className="mt-1.5 flex flex-wrap justify-between gap-x-3 text-[13.5px]">
+                      <span><b className="tnum">{c.parcelasPagas} de {c.installments}</b> parcela(s) recebida(s){c.parcelasAtrasadas > 0 && <span className="text-danger"> · {c.parcelasAtrasadas} atrasada(s)</span>}</span>
+                      <span className="tnum">{c.proxima ? <>próxima {dataBr(c.proxima.data)} · {brl(c.proxima.valor)}</> : <>líquido {brl(c.netAmount)}</>}</span>
+                    </span>
+                    {c.refundAmount > 0 && <span className="mt-1 block text-[12.5px] text-[color:var(--x-critico)]">estornado em parte: −{brl(c.refundAmount)}</span>}
+                    {c.notes && <span className="mt-1 block truncate text-[12.5px] text-muted">{c.notes}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {dados.items.length < dados.total && <div className="text-center"><button className="btn-ghost btn-sm" onClick={() => setQtd((n) => n + 120)}>Mostrar mais ({int(dados.total - dados.items.length)} restantes)</button></div>}
+        </>
+      )}
+
+      <CalendarioParcelas cartao={aberto} fechar={() => setAberto(null)} mudou={() => void carregar()} />
+
+      <Modal open={lote} onClose={() => setLote(false)} title="Marcar parcelas vencidas como recebidas">
+        <div className="space-y-4">
+          <p className="text-[14px] leading-relaxed text-muted">Para pôr em dia o histórico de uma vez: todas as parcelas com vencimento até a data abaixo{brandId ? ', da bandeira filtrada,' : ''} que ainda não foram conferidas ficam marcadas como recebidas na data do vencimento. Dá para desmarcar uma a uma depois.</p>
+          <Field label="Vencidas até"><Input type="date" value={ate} max={hojeIso()} onChange={(e) => setAte(e.target.value)} /></Field>
+          <div className="flex justify-end gap-2"><button className="btn-ghost" onClick={() => setLote(false)}>Voltar</button><button className="btn-primary" disabled={!ate} onClick={() => void marcarLote()}>Marcar como recebidas</button></div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const NOME_MES_LONGO = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+/** Calendário das parcelas de um registro: mês a mês, com o dia de cada parcela, e a lista para marcar o que já foi pago. */
+function CalendarioParcelas({ cartao, fechar, mudou }: { cartao: CartaoConf | null; fechar: () => void; mudou: () => void }) {
+  const toast = useToast();
+  const [parcelas, setParcelas] = useState<ParcelaConf[] | null>(null);
+  const [mes, setMes] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  useEffect(() => {
+    if (!cartao) return;
+    setParcelas(null);
+    api.get<{ parcelas: ParcelaConf[] }>(`/cards/sales/${cartao.id}/parcelas`).then((r) => {
+      setParcelas(r.parcelas);
+      // abre no mês da próxima parcela a receber (ou no da última, se tudo já foi recebido)
+      setMes((r.parcelas.find((p) => !p.paga) ?? r.parcelas[r.parcelas.length - 1])?.data.slice(0, 7) ?? hojeIso().slice(0, 7));
+    }).catch(() => setParcelas([]));
+  }, [cartao]);
+
+  const marcar = async (p: ParcelaConf, paga: boolean) => {
+    if (!cartao) return;
+    setOcupado(true);
+    try {
+      const r = await api.post<{ parcelas: ParcelaConf[] }>(`/cards/sales/${cartao.id}/parcelas/${p.numero}`, { paga, pagoEm: paga ? (p.data < hojeIso() ? p.data : hojeIso()) : null });
+      setParcelas(r.parcelas); mudou();
+    } catch (err) { toast({ kind: 'err', title: 'Não foi possível marcar', body: erro(err) }); } finally { setOcupado(false); }
+  };
+
+  const [ano, m] = mes ? [Number(mes.slice(0, 4)), Number(mes.slice(5, 7))] : [0, 0];
+  const mover = (n: number) => { const d = new Date(ano, m - 1 + n, 1); setMes(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`); };
+  const primeiroDia = mes ? new Date(ano, m - 1, 1).getDay() : 0;
+  const diasNoMes = mes ? new Date(ano, m, 0).getDate() : 0;
+  const doDia = (d: number) => (parcelas ?? []).filter((p) => p.data === `${mes}-${String(d).padStart(2, '0')}`);
+  const hoje = hojeIso();
+  const proximas = (parcelas ?? []).filter((p) => !p.paga);
+
+  return (
+    <Modal open={!!cartao} onClose={fechar} title={cartao ? `Pagamentos da venda de ${dataBr(cartao.saleDate)}` : ''} wide>
+      {cartao && (
+        <div className="space-y-4">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2 rounded-xl bg-bg px-4 py-3 text-[14px] sm:grid-cols-4">
+            <div><dt className="text-[13px] text-muted">Valor da venda</dt><dd className="font-bold tnum">{brl(cartao.effectiveAmount)}</dd></div>
+            <div><dt className="text-[13px] text-muted">Bandeira e tipo</dt><dd className="font-bold">{cartao.brandName} · {cartao.type}</dd></div>
+            <div><dt className="text-[13px] text-muted">Taxa do lançamento</dt><dd className="font-bold tnum">{pct(cartao.feePercent)}</dd></div>
+            <div><dt className="text-[13px] text-muted">Valor líquido</dt><dd className="font-bold tnum">{brl(cartao.netAmount)} em {cartao.installments}×</dd></div>
+          </dl>
+          {!parcelas ? <Spinner /> : (
+            <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <section aria-label="Calendário das parcelas">
+                <div className="mb-2 flex items-center justify-between">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => mover(-1)} aria-label="Mês anterior">‹</button>
+                  <h3 className="font-display text-[16px] font-bold" aria-live="polite">{(NOME_MES_LONGO[m - 1] ?? '').replace(/^./, (c) => c.toUpperCase())} de {ano}</h3>
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => mover(1)} aria-label="Próximo mês">›</button>
+                </div>
+                <div className="grid grid-cols-7 gap-1 text-center text-[12px] text-muted">{DIAS_SEMANA.map((d) => <span key={d}>{d}</span>)}</div>
+                <div className="mt-1 grid grid-cols-7 gap-1">
+                  {Array.from({ length: primeiroDia }, (_, i) => <span key={`v${i}`} />)}
+                  {Array.from({ length: diasNoMes }, (_, i) => i + 1).map((d) => {
+                    const ps = doDia(d);
+                    const p = ps[0];
+                    const iso = `${mes}-${String(d).padStart(2, '0')}`;
+                    return (
+                      <div key={d} className={cx('min-h-[52px] rounded-lg border px-1 py-1 text-center text-[13px]',
+                        p ? (p.paga ? 'border-ok bg-ok/15' : p.atrasada ? 'border-danger bg-danger/10' : 'border-ink bg-surface') : 'border-transparent',
+                        iso === hoje && !p && 'border-line')}>
+                        <span className={cx('block tnum', p ? 'font-bold' : 'text-muted')}>{d}</span>
+                        {p && <span className="block text-[11px] leading-tight tnum">{p.numero}/{p.de}<span className="sr-only">, {brl(p.valor)}, {p.paga ? 'recebida' : p.atrasada ? 'atrasada' : 'a receber'}</span></span>}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted">
+                  <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-ok bg-ok/30" aria-hidden />recebida</span>
+                  <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-ink" aria-hidden />a receber</span>
+                  <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm border border-danger bg-danger/20" aria-hidden />atrasada</span>
+                </p>
+                <p className="mt-2 text-[13.5px]">{proximas.length ? <>Próximos pagamentos: <b>{proximas.length}</b> parcela(s), <b className="tnum">{brl(proximas.reduce((a, p) => a + p.valor, 0))}</b>.</> : 'Todas as parcelas deste registro já foram recebidas.'}</p>
+              </section>
+              <section aria-label="Parcelas">
+                <ul className="max-h-[360px] divide-y divide-line overflow-y-auto rounded-xl border border-line">
+                  {parcelas.map((p) => (
+                    <li key={p.numero} className="flex items-center gap-3 px-3 py-2">
+                      <button type="button" onClick={() => setMes(p.data.slice(0, 7))} className="min-w-0 flex-1 text-left" aria-label={`Ver parcela ${p.numero} no calendário`}>
+                        <span className="block font-semibold tnum">{p.numero}/{p.de} · {dataBr(p.data)} · {brl(p.valor)}</span>
+                        <span className={cx('block text-[13px]', p.paga ? 'text-ok' : p.atrasada ? 'text-danger' : 'text-muted')}>{p.paga ? `Recebida em ${dataBr(p.pagoEm!)}` : p.atrasada ? 'Venceu e ainda não foi conferida' : 'A receber'}</span>
+                      </button>
+                      <button type="button" disabled={ocupado} onClick={() => void marcar(p, !p.paga)} aria-pressed={p.paga}
+                        className={cx('btn btn-sm shrink-0', p.paga ? 'border border-[color:var(--x-borda)] bg-raised text-ink' : 'bg-ok/15 text-ok')}>
+                        {p.paga ? 'Desmarcar' : 'Marcar como paga'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -769,6 +1029,9 @@ function Dashboards({ bandeiras }: { bandeiras: Bandeira[] }) {
             <Numero rotulo="Vendas com 1 parcela" valor={int(t.umaParcela)} />
             <Numero rotulo="Vendas com 2+ parcelas" valor={int(t.duasOuMais)} />
           </div>
+          {(geral.canceladas.quantidade > 0 || geral.estornos.quantidade > 0) && (
+            <p className="text-[14px] text-muted">Fora destes números: {int(geral.canceladas.quantidade)} compra(s) cancelada(s), {brl(geral.canceladas.valor)}, e {brl(geral.estornos.valor)} em estornos de {int(geral.estornos.quantidade)} venda(s).</p>
+          )}
           <div className="grid gap-4 xl:grid-cols-2">
             <Bloco titulo="Top 5 · valor líquido por bandeira"><div className="px-3 pb-4"><Barras horizontal dados={top5} chave="valor" altura={Math.max(160, top5.length * 44)} /></div></Bloco>
             <Bloco titulo="Valores de vendas por quantidade de parcelas"><div className="px-3 pb-4"><Barras horizontal dados={geral.faixas.map((f) => ({ nome: f.rotulo, valor: f.bruto }))} chave="valor" altura={220} /></div></Bloco>

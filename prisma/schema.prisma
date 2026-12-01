@@ -936,14 +936,41 @@ model CardSale {
   netAmount      Decimal  @map("net_amount") @db.Decimal(14, 2)
   firstDueDate   DateTime @map("first_due_date") @db.Date
   notes          String?
+  /// ATIVA | CANCELADA. Lançamento não é excluído: compra desfeita vira
+  /// "compra cancelada" e sai das contas, mas continua no registro.
+  status         String    @default("ATIVA")
+  canceledAt     DateTime? @map("canceled_at")
+  cancelReason   String?   @map("cancel_reason")
+  /// Estorno (cancelamento parcial): valor bruto devolvido. O líquido e as
+  /// parcelas passam a ser calculados sobre (amount − refundAmount).
+  refundAmount   Decimal   @default(0) @map("refund_amount") @db.Decimal(14, 2)
+  refundedAt     DateTime? @map("refunded_at")
+  refundNote     String?   @map("refund_note")
   createdById    String?  @map("created_by_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  company Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  brand   CardBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  company  Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  brand    CardBrand?            @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  payments CardInstallmentPaid[]
 
   @@index([companyId, saleDate])
   @@index([companyId, brandId])
   @@map("card_sales")
+}
+
+/// Conferência de pagamentos: uma linha por parcela que a loja confirmou ter
+/// recebido da adquirente. Parcela sem linha aqui = ainda não conferida.
+model CardInstallmentPaid {
+  id          String   @id @default(uuid()) @db.Uuid
+  saleId      String   @map("sale_id") @db.Uuid
+  number      Int
+  paidAt      DateTime @map("paid_at") @db.Date
+  createdById String?  @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  sale CardSale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  @@unique([saleId, number])
+  @@map("card_installments_paid")
 }
