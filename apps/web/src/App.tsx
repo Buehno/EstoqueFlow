@@ -81,8 +81,9 @@ export default function App() {
           <Route path="propostas" element={<Pode caps={['GERENCIAR_PROPOSTAS']}><Propostas /></Pode>} />
           <Route path="propostas/:id" element={<Pode caps={['GERENCIAR_PROPOSTAS']}><PropostaEditor /></Pode>} />
           <Route path="inventario" element={<Pode caps={['GERENCIAR_INVENTARIO']}><Inventario /></Pode>} />
-          <Route path="relatorios" element={<Pode caps={['VER_RELATORIO_COMPLETO', 'VER_ALERTAS']}><Relatorios /></Pode>} />
-          <Route path="compras" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><Compras /></Pode>} />
+          <Route path="relatorios" element={<Pode caps={['VER_RELATORIO_COMPLETO']}><Relatorios key="relatorios" /></Pode>} />
+          <Route path="compras" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><Relatorios modo="compras" key="compras" /></Pode>} />
+          <Route path="compras/listas" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><Compras /></Pode>} />
           <Route path="compras/:id" element={<Pode caps={['VER_ALERTAS', 'VER_RELATORIO_COMPLETO']}><CompraDetalhe /></Pode>} />
           <Route path="integracoes" element={<Pode caps={['GERENCIAR_REGRAS_ALERTA']}><Integracoes /></Pode>} />
           <Route path="cartoes" element={<Pode caps={['GERENCIAR_CARTOES']}><Cartoes /></Pode>} />

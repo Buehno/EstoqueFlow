@@ -11,6 +11,9 @@ import { STATUS_ROTULO, STATUS_TOM } from './Propostas';
 
 const novaChave = () => Math.random().toString(36).slice(2);
 
+type Etapa = 'cliente' | 'itens' | 'cond' | 'neg';
+const ETAPAS: readonly (readonly [Etapa, string])[] = [['cliente', 'Cliente'], ['itens', 'Itens'], ['cond', 'Condições'], ['neg', 'Negociação']];
+
 export default function PropostaEditor() {
   const { id = '' } = useParams();
   const nav = useNavigate();
@@ -21,6 +24,8 @@ export default function PropostaEditor() {
   const [salvando, setSalvando] = useState(false);
   const [sujo, setSujo] = useState(false);
   const [modal, setModal] = useState<'status' | 'nota' | 'modelo' | null>(null);
+  const [etapa, setEtapa] = useState<Etapa>('cliente');
+  const indiceEtapa = ETAPAS.findIndex(([k]) => k === etapa);
   /** Salvamento automático: 'ok' = tudo gravado, 'pendente' = esperando a pausa
    *  de digitação, 'erro' = o servidor recusou (ex.: item sem saldo). */
   const [auto, setAuto] = useState<{ estado: 'ok' | 'pendente' | 'salvando' | 'erro'; msg?: string; em?: Date }>({ estado: 'ok' });
@@ -202,7 +207,7 @@ export default function PropostaEditor() {
             <ArrowLeft size={14} /> Voltar às propostas
           </button>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-[26px] font-bold tracking-tight">Proposta #{String(p.number).padStart(4, '0')}</h1>
+            <h1 className="text-[30px] font-bold">Proposta #{String(p.number).padStart(4, '0')}</h1>
             <Badge tone={STATUS_TOM[p.status]}>{STATUS_ROTULO[p.status]}</Badge>
             {!encerrada && auto.estado === 'erro' && <Badge tone="danger">não salvou</Badge>}
             {!encerrada && auto.estado !== 'erro' && (sujo || auto.estado === 'salvando'
@@ -248,9 +253,26 @@ export default function PropostaEditor() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      {/* Etapas (protótipo, 01/12/2026): uma parte da proposta por vez, com o total sempre à vista. */}
+      <div className="card flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+        <div role="tablist" aria-label="Etapas da proposta" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+          {ETAPAS.map(([k, rotulo], i) => (
+            <button key={k} type="button" role="tab" aria-selected={etapa === k} onClick={() => setEtapa(k)}
+              className={cx('min-h-[40px] rounded-[9px] px-3.5 text-[14px] font-semibold', etapa === k ? 'bg-surface text-ink' : 'text-muted hover:text-ink')}>
+              {i + 1}. {rotulo}
+            </button>
+          ))}
+        </div>
+        <div className="text-right">
+          <p className="text-[13px] text-muted">Valor total, {itens.length} {itens.length === 1 ? 'item' : 'itens'}</p>
+          <p className="font-display text-[24px] font-bold tnum">{brl(total)}</p>
+        </div>
+      </div>
+
+      <div>
         {/* ─────────── o documento ─────────── */}
         <div className="space-y-5">
+          {etapa === 'cliente' && (<>
           <Card title="Cliente" subtitle="É o cabeçalho que sai impresso no documento">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Cliente" required><Input value={p.clientName ?? ''} disabled={encerrada} onChange={(e) => campo('clientName', e.target.value)} /></Field>
@@ -271,7 +293,9 @@ export default function PropostaEditor() {
               />
             </Field>
           </Card>
+          </>)}
 
+          {etapa === 'itens' && (
           <Card
             title="Itens da proposta"
             subtitle="Digite /peça na descrição para trazer do estoque"
@@ -325,7 +349,9 @@ export default function PropostaEditor() {
               {p.totalInWords && <p className="text-right text-[12.5px] italic text-faint">{p.totalInWords}</p>}
             </dl>
           </Card>
+          )}
 
+          {etapa === 'cond' && (
           <Card title="Condições comerciais">
             <div className="space-y-4">
               <Field label="Condições de pagamento">
@@ -353,10 +379,12 @@ export default function PropostaEditor() {
               </Field>
             </div>
           </Card>
+          )}
         </div>
 
         {/* ─────────── gestão da negociação ─────────── */}
-        <aside className="space-y-4 xl:sticky xl:top-[88px] xl:self-start">
+        {etapa === 'neg' && (
+        <aside className="grid items-start gap-5 xl:grid-cols-2">
           <Card title="Negociação">
             <dl className="space-y-2 text-[13.5px]">
               <div className="flex justify-between"><dt className="text-muted">Criada</dt><dd>{dt(p.createdAt)}</dd></div>
@@ -398,6 +426,14 @@ export default function PropostaEditor() {
             </ol>
           </Card>
         </aside>
+        )}
+
+        <div className="mt-5 flex justify-between gap-3">
+          <button type="button" className="btn-ghost" disabled={indiceEtapa === 0} onClick={() => setEtapa(ETAPAS[indiceEtapa - 1]![0])}>Voltar</button>
+          {indiceEtapa < ETAPAS.length - 1
+            ? <button type="button" className="btn-primary" onClick={() => setEtapa(ETAPAS[indiceEtapa + 1]![0])}>Próximo: {ETAPAS[indiceEtapa + 1]![1]}</button>
+            : <button type="button" className="btn-primary" onClick={async () => { await garantirSalvo(); nav('/app/propostas'); }}>Concluir e voltar às propostas</button>}
+        </div>
       </div>
 
       {/* ─────────── modais ─────────── */}

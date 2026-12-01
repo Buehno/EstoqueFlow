@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, Fingerprint, Package, Plus, Ruler, Search, Tags, Trash2, Upload } from 'lucide-react';
-import { api, ApiError, type Categoria, type Product, type TipoItem } from '../lib/api';
+import { api, ApiError, type Categoria, type Product, type TipoItem, type Warehouse } from '../lib/api';
 import { Badge, brl, Card, Empty, Field, Input, Modal, qty, Select, Spinner, Table, useToast } from '../lib/ui';
 import { useAuth } from '../App';
 
 export default function Produtos() {
   const [items, setItems] = useState<Product[]>([]);
   const [cats, setCats] = useState<Categoria[]>([]);
+  const [depositos, setDepositos] = useState<Warehouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [modal, setModal] = useState<'novo' | 'lote' | 'categorias' | null>(null);
@@ -95,6 +96,7 @@ export default function Produtos() {
   useEffect(() => {
     void load();
     api.get<Categoria[]>('/categories').then(setCats);
+    api.get<Warehouse[]>('/warehouses').then((w) => setDepositos(w.filter((x) => x.active)));
   }, []);
 
   /** Peça × equipamento por categoria — é o filtro do relatório de compras. */
@@ -185,25 +187,10 @@ export default function Produtos() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold tracking-tight">Produtos</h1>
-          <p className="mt-1 text-[14px] text-muted">Catálogo compartilhado por todos os depósitos.</p>
+          <h1 className="text-[30px] font-bold">Produtos</h1>
+          <p className="mt-1 text-muted">Catálogo e saldo dos depósitos num lugar só.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {podeEditar && (
-            <button onClick={() => void gerarIdsUnicos()} disabled={gerandoIds} className="btn-ghost btn-sm gap-2" title="Prefixo da categoria + sequencial (TUB-00012) para quem ainda não tem; o código antigo fica guardado">
-              <Fingerprint size={15} /> {gerandoIds ? 'Gerando…' : 'Gerar IDs únicos'}
-            </button>
-          )}
-          {podeEditar && (
-            <button onClick={() => void aplicarEmbalagensPadrao()} disabled={aplicandoEmbalagens} className="btn-ghost btn-sm gap-2" title="Tubo de cobre 5 m, aquatherm 3 m, marrom 6 m, condulete 3 m, PPR 3 m, Elumaflex rolo 2 m — só nos tubos ainda sem embalagem">
-              <Ruler size={15} /> {aplicandoEmbalagens ? 'Aplicando…' : 'Aplicar barras padrão'}
-            </button>
-          )}
-          {podeEditar && (
-            <button onClick={() => void carregarTabelasFornecedores()} disabled={carregandoTabelas} className="btn-ghost btn-sm gap-2" title="SOLIS, SYLLENT, INOVA, THOLZ (e SODRAMAR 2015/2016, desatualizada): cria ou atualiza os produtos com preço parcelado e à vista">
-              <BookOpen size={15} /> {carregandoTabelas ? 'Carregando…' : 'Carregar tabelas de fornecedores'}
-            </button>
-          )}
           {podeCadastrar && (
             <button onClick={() => setModal('categorias')} className="btn-ghost btn-sm gap-2" title="Diz o que é peça e o que é equipamento (filtro do relatório de compras) e o prefixo do ID único">
               <Tags size={15} /> Categorias
@@ -222,13 +209,13 @@ export default function Produtos() {
         </div>
       </header>
 
-      <div className="relative max-w-md">
+      <div className="relative">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" size={17} aria-hidden />
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Buscar por qualquer palavra do produto"
-          className="field pl-10"
+          className="field h-12 pl-10"
           aria-label="Buscar produtos"
         />
       </div>
@@ -261,32 +248,28 @@ export default function Produtos() {
             keyOf={(r) => r.id}
             empty={<Empty icon={<Package size={24} />} title="Nenhum produto cadastrado" body="Cadastre o primeiro produto para começar a movimentar o estoque." action={<button onClick={() => setModal('novo')} className="btn-primary btn-sm mt-2 gap-2"><Plus size={15} /> Cadastrar produto</button>} />}
             columns={[
-              { key: 'n', header: 'Produto', render: (p) => (
-                <div>
-                  <p className="font-medium text-ink">{p.name}</p>
-                  <p className="font-mono text-[11.5px] text-faint">{p.sku}{p.legacySku ? ` · antes ${p.legacySku}` : ''}{p.barcode ? ` · ${p.barcode}` : ''}</p>
-                </div>
-              ) },
-              { key: 'c', header: 'Categoria', render: (p) => p.category ? <Badge>{p.category.name}</Badge> : <span className="text-faint">—</span> },
-              { key: 's', header: 'Estoque total', align: 'right', render: (p) => (
-                <div>
-                  <span className={(p.totalStock ?? 0) < p.minStock * 0.5 ? 'font-semibold text-danger' : ''}>{p.embalagem ? p.embalagem.pecasContadas : qty(p.totalStock ?? 0)}</span>
-                  <span className="ml-1 text-[11.5px] text-faint">{p.unit}</span>
-                  {p.embalagem && (
-                    <p className="text-[11px] text-faint tnum">{p.embalagem.pecasInteiras} inteira(s){p.embalagem.sobraM > 0 ? ` + ${p.embalagem.sobra}` : ''} · {p.embalagem.total}</p>
-                  )}
-                </div>
-              ) },
-              { key: 'd', header: 'Por depósito', render: (p) => (
-                <div className="flex flex-wrap gap-1.5">
-                  {(p.stockByWarehouse ?? []).map((s) => (
-                    <span key={s.warehouseId} className="chip bg-line/60 text-muted">
-                      {s.code}: <b className="tnum">{qty(s.quantity)}</b>
-                    </span>
-                  ))}
-                </div>
-              ) },
-              { key: 'v', header: 'Venda', align: 'right', render: (p) => (
+              { key: 'cod', header: 'Código', render: (p) => <span className="text-muted">{p.sku}</span> },
+              { key: 'n', header: 'Produto', render: (p) => {
+                const sub = [p.size, p.packType && p.packLength ? `${p.packType === 'ROLO' ? 'rolo' : 'barra'} de ${qty(p.packLength)} m` : null, p.legacySku ? `antes ${p.legacySku}` : null].filter(Boolean).join(', ');
+                return (
+                  <div className="whitespace-normal">
+                    <p className="font-bold">{p.name}</p>
+                    {sub && <p className="text-[13px] text-muted">{sub}</p>}
+                  </div>
+                );
+              } },
+              { key: 'c', header: 'Categoria', render: (p) => p.category?.name ?? <span className="text-muted">—</span> },
+              // Um saldo por depósito, lado a lado (antes: total + etiquetas por depósito).
+              ...depositos.map((w) => ({
+                key: `w-${w.id}`, header: `No ${w.name.replace(/^Dep[óo]sito\s*\d*\s*[·,-]?\s*/i, '') || w.name}`,
+                render: (p: Product) => {
+                  const q = p.stockByWarehouse?.find((x) => x.warehouseId === w.id)?.quantity ?? 0;
+                  const unidade = p.packType ? (p.packType === 'ROLO' ? (q === 1 ? 'rolo' : 'rolos') : (q === 1 ? 'barra' : 'barras')) : '';
+                  const emAlerta = p.minStock > 0 && (p.totalStock ?? 0) <= p.minStock * 0.5 && !p.temporary;
+                  return <span className={q <= 0 && emAlerta ? 'font-semibold text-danger' : ''}>{qty(q)}{unidade ? ` ${unidade}` : ''}</span>;
+                },
+              })),
+              { key: 'v', header: 'Preço', align: 'right', render: (p) => (
                 <div>
                   <span className="tnum">{brl(p.salePrice)}</span>
                   {p.cashPrice != null && p.cashPrice !== p.salePrice && (
@@ -302,12 +285,38 @@ export default function Produtos() {
                 </div>
               ) },
               ...(podeEditar ? [{ key: 'a', header: '', align: 'right' as const, render: (p: Product) => (
-                <button onClick={() => { setEditing(p); setTipoEmbalagem(p.packType ?? ''); setModal('novo'); }} className="btn-ghost btn-sm" aria-label={`Editar ${p.name}`}>Editar</button>
+                <button onClick={() => { setEditing(p); setTipoEmbalagem(p.packType ?? ''); setModal('novo'); }} className="min-h-[36px] text-[14px] underline hover:text-brand" aria-label={`Editar ${p.name}`}>Editar</button>
               ) }] : []),
             ]}
           />
         )}
       </Card>
+
+      {podeEditar && (
+        <div className="card flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div>
+            <p className="font-bold">Manutenção do catálogo</p>
+            <p className="text-[13px] text-muted">Ações de carga, usadas de vez em quando.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(
+            <button onClick={() => void gerarIdsUnicos()} disabled={gerandoIds} className="btn-ghost gap-2" title="Prefixo da categoria + sequencial (TUB-00012) para quem ainda não tem; o código antigo fica guardado">
+              <Fingerprint size={15} /> {gerandoIds ? 'Gerando…' : 'Gerar IDs únicos'}
+            </button>
+          )}
+            {(
+            <button onClick={() => void aplicarEmbalagensPadrao()} disabled={aplicandoEmbalagens} className="btn-ghost gap-2" title="Tubo de cobre 5 m, aquatherm 3 m, marrom 6 m, condulete 3 m, PPR 3 m, Elumaflex rolo 2 m — só nos tubos ainda sem embalagem">
+              <Ruler size={15} /> {aplicandoEmbalagens ? 'Aplicando…' : 'Aplicar barras padrão'}
+            </button>
+          )}
+            {(
+            <button onClick={() => void carregarTabelasFornecedores()} disabled={carregandoTabelas} className="btn-ghost gap-2" title="SOLIS, SYLLENT, INOVA, THOLZ (e SODRAMAR 2015/2016, desatualizada): cria ou atualiza os produtos com preço parcelado e à vista">
+              <BookOpen size={15} /> {carregandoTabelas ? 'Carregando…' : 'Carregar tabelas de fornecedores'}
+            </button>
+          )}
+          </div>
+        </div>
+      )}
 
       <Modal open={modal === 'novo'} onClose={() => { setModal(null); setEditing(null); }} title={editing ? 'Editar produto' : 'Novo produto'} wide>
         <form onSubmit={salvar} className="grid gap-4 sm:grid-cols-2">

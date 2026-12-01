@@ -65,7 +65,7 @@ export default function CompraDetalhe() {
       return r;
     }, status === 'COMPRADA' ? undefined : `Lista ${ROTULO_STATUS_LISTA[status as keyof typeof ROTULO_STATUS_LISTA].toLowerCase()}`);
   const duplicar = () => aplicar(async () => { const n = await api.post<ListaCompra>(`/purchase-lists/${l.id}/duplicar`); nav(`/app/compras/${n.id}`); });
-  const excluir = () => aplicar(async () => { await api.del(`/purchase-lists/${l.id}`); nav('/app/compras'); }, 'Lista excluída');
+  const excluir = () => aplicar(async () => { await api.del(`/purchase-lists/${l.id}`); nav('/app/compras/listas'); }, 'Lista excluída');
   const exportar = (f: 'pdf' | 'xlsx') => api.download(`/purchase-lists/${l.id}/export/${f}`, `pedido-${String(l.number).padStart(4, '0')}.${f}`);
 
   const linhaTempo: { quando: string; texto: string }[] = [
@@ -79,7 +79,7 @@ export default function CompraDetalhe() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <Link to="/app/compras" className="mb-2 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} /> Compras</Link>
+          <Link to="/app/compras/listas" className="mb-2 inline-flex items-center gap-1 text-[13px] text-muted hover:text-ink"><ArrowLeft size={14} /> Compras</Link>
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-[14px] text-muted">{numero}</span>
             {aberta ? (

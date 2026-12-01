@@ -28,8 +28,14 @@ const ROTULO_SITUACAO: Record<string, string> = {
   ALERTA_COMPRA: 'comprar', OK: 'ok', SEM_MINIMO: 'sem sugerido',
 };
 
-export default function Relatorios() {
-  const [aba, setAba] = useState<Aba>('compras');
+/**
+ * `modo="compras"` é a tela Compras (menu do dia a dia): só a lista de compra,
+ * com o carrinho. `modo="relatorios"` são os demais relatórios — a lista de
+ * compra saiu de lá em 01/12/2026, como no protótipo.
+ */
+export default function Relatorios({ modo = 'relatorios' }: { modo?: 'relatorios' | 'compras' }) {
+  const emCompras = modo === 'compras';
+  const [aba, setAba] = useState<Aba>(emCompras ? 'compras' : 'posicao');
   const [stock, setStock] = useState<StockRow[]>([]);
   const [abc, setAbc] = useState<any[]>([]);
   const [giro, setGiro] = useState<any[]>([]);
@@ -49,16 +55,20 @@ export default function Relatorios() {
   const toast = useToast();
   const { pode } = useAuth();
   const podeCorrigir = pode('GERENCIAR_REGRAS_ALERTA');
+  const podeMovimentar = pode('MOVIMENTAR_ESTOQUE');
 
   const carregar = async () => {
+    // Em Compras só a lista de compra é carregada: quem tem "Ver alertas" e não
+    // tem "Relatório completo" não pode (nem precisa) abrir os outros relatórios.
+    const ou = <T,>(p: Promise<T>, vazio: T) => (emCompras ? Promise.resolve(vazio) : p.catch(() => vazio));
     const [s, a, g, c, q, d, f, el] = await Promise.all([
-      api.get<StockRow[]>('/stock?take=1000'),
-      api.get<any[]>('/reports/abc?dias=90'),
-      api.get<any[]>('/reports/giro?dias=90'),
+      ou(api.get<StockRow[]>('/stock?take=1000'), [] as StockRow[]),
+      ou(api.get<any[]>('/reports/abc?dias=90'), [] as any[]),
+      ou(api.get<any[]>('/reports/giro?dias=90'), [] as any[]),
       api.get<PosicaoCompra>('/reports/compras'),
-      api.get<{ itens: SaldoQuebrado[] }>('/reports/saldos-quebrados'),
-      api.get<{ grupos: GrupoDuplicado[] }>('/reports/duplicados'),
-      api.get<Fracionados>('/reports/fracionados'),
+      ou(api.get<{ itens: SaldoQuebrado[] }>('/reports/saldos-quebrados'), { itens: [] as SaldoQuebrado[] }),
+      ou(api.get<{ grupos: GrupoDuplicado[] }>('/reports/duplicados'), { grupos: [] as GrupoDuplicado[] }),
+      ou(api.get<Fracionados | null>('/reports/fracionados'), null),
       api.get<ProdutoEmListas>('/purchase-lists/em-aberto-por-produto').catch(() => ({} as ProdutoEmListas)),
     ]);
     setStock(s); setAbc(a); setGiro(g); setCompras(c); setQuebrados(q.itens); setDuplicados(d.grupos); setFracionados(f); setEmListas(el);
@@ -134,7 +144,7 @@ export default function Relatorios() {
     { nome: 'Sem sugerido', valor: compras.resumo.semMinimo, cor: 'rgb(var(--c-faint))' },
   ];
   const estiloTooltip = { background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' };
-  const corUrgencia = (u: string | null) => (u === 'ZERADO' ? 'rgb(var(--c-danger))' : u === 'CRITICO' ? 'rgb(var(--c-warn))' : 'rgb(var(--c-brand))');
+  const corUrgencia = (u: string | null) => (u === 'ZERADO' ? '#B4231A' : u === 'CRITICO' ? '#D2571B' : '#C98A00');
 
   const arredondar = async () => {
     if (!quebrados.length) return;
@@ -167,8 +177,8 @@ export default function Relatorios() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold tracking-tight">Relatórios</h1>
-          <p className="mt-1 text-[14px] text-muted">Últimos 90 dias de movimentação como base de cálculo.</p>
+          <h1 className="text-[30px] font-bold">{emCompras ? 'Compras' : 'Relatórios'}</h1>
+          <p className="mt-1 text-muted">{emCompras ? 'Tudo que chegou a 50% do estoque sugerido ou menos, pelo total dos depósitos.' : 'Últimos 90 dias de movimentação como base de cálculo.'}</p>
         </div>
         <div className="relative">
           <button onClick={exportar} className="btn-primary btn-sm gap-2" aria-haspopup={aba === 'compras' ? 'menu' : undefined} aria-expanded={aba === 'compras' ? menuExportar : undefined}>
@@ -192,22 +202,31 @@ export default function Relatorios() {
         </div>
       </header>
 
-      <div id="reports-tabs" className="flex flex-wrap gap-2">
-        {ABAS.map((a) => (
+      {emCompras && (
+        <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+          <span role="tab" aria-selected="true" className="flex min-h-[40px] items-center rounded-[9px] bg-surface px-3.5 text-[14px] font-semibold">Lista de compra</span>
+          <Link role="tab" aria-selected="false" to="/app/compras/listas" className="flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold text-muted hover:text-ink">Listas salvas e pedidos</Link>
+        </div>
+      )}
+      {!emCompras && (
+      <div id="reports-tabs" className="flex flex-wrap items-center gap-2">
+        {ABAS.filter((a) => a.k !== 'compras').map((a) => (
           <button
             key={a.k}
             onClick={() => setAba(a.k)}
             aria-pressed={aba === a.k}
             className={cx(
               'rounded-xl border px-4 py-2.5 text-left transition-colors duration-150',
-              aba === a.k ? 'border-brand bg-brand/10' : 'border-line bg-surface hover:border-faint',
+              aba === a.k ? 'border-ink bg-ink text-surface' : 'border-transparent bg-surface hover:border-faint',
             )}
           >
-            <span className={cx('block text-[14px] font-semibold', aba === a.k && 'text-brand')}>{a.label}</span>
-            <span className="block text-[11.5px] text-faint">{a.hint}</span>
+            <span className="block text-[14px] font-semibold">{a.label}</span>
+            <span className={cx('block text-[12px]', aba === a.k ? 'text-surface/80' : 'text-muted')}>{a.hint}</span>
           </button>
         ))}
+        <Link to="/app/compras" className="ml-auto text-[14px] underline hover:text-brand">A lista de compra agora fica em Compras</Link>
       </div>
+      )}
 
       {aba === 'compras' && (
         <>
@@ -221,96 +240,19 @@ export default function Relatorios() {
             <div className="rounded-xl border border-ok/40 bg-ok/10 px-4 py-3 text-[14px]">Nenhum produto atingiu 50% do estoque sugerido — nada a comprar agora.</div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            <Stat label="Itens para comprar" value={int(compras.resumo.alertaCompra)} sub="total ≤ 50% do estoque sugerido" tone={compras.resumo.alertaCompra ? 'danger' : 'ok'} icon={<AlertTriangle size={18} />} />
-            <Stat label="Zerados" value={int(compras.resumo.zerados)} sub={`${int(compras.resumo.criticos)} crítico(s) abaixo de 25%`} tone={compras.resumo.zerados ? 'danger' : compras.resumo.criticos ? 'warn' : 'ok'} icon={<PackageX size={18} />} />
-            <Stat label="Valor estimado" value={brl(compras.resumo.valorAComprar)} sub="para voltar ao sugerido" />
-            <Stat label="Fornecedores" value={int(compras.resumo.fornecedoresEnvolvidos)} sub="envolvidos na compra" icon={<Truck size={18} />} />
-            <Stat label="Sem estoque sugerido" value={int(compras.resumo.semMinimo)} sub="fora do alerta até definir" tone={compras.resumo.semMinimo ? 'warn' : 'default'} />
-          </div>
-
-          <div className="grid gap-6 xl:grid-cols-3">
-            <Card title="Mais urgentes" subtitle="Quanto do estoque sugerido ainda resta — menor é mais urgente" >
-              {urgentes.length === 0 ? <Empty icon={<TrendingUp size={24} />} title="Nada em alerta" /> : (
-                <div style={{ height: Math.max(180, urgentes.length * 30) }} className="w-full">
-                  <ResponsiveContainer>
-                    <BarChart data={urgentes} layout="vertical" margin={{ left: 4, right: 36, top: 4, bottom: 4 }}>
-                      <CartesianGrid stroke="rgb(var(--c-line))" horizontal={false} />
-                      <XAxis type="number" domain={[0, 50]} tick={{ fontSize: 11, fill: 'rgb(var(--c-faint))' }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} />
-                      <YAxis type="category" dataKey="nome" width={150} tick={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={estiloTooltip} formatter={(v, _n, p) => [`${v}% do sugerido · comprar ${qty(p.payload.comprar)} ${p.payload.unit}`, p.payload.completo]} />
-                      <Bar dataKey="restante" radius={[0, 4, 4, 0]} barSize={14} minPointSize={3}>
-                        {urgentes.map((u) => <Cell key={u.completo} fill={corUrgencia(u.urgencia)} />)}
-                        <LabelList dataKey="restante" position="right" formatter={(v: number) => `${v}%`} style={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-              <p className="mt-2 flex flex-wrap gap-3 text-[11.5px] text-faint">
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'rgb(var(--c-danger))' }} />zerado</span>
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'rgb(var(--c-warn))' }} />crítico (≤ 25%)</span>
-                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: 'rgb(var(--c-brand))' }} />alerta (≤ 50%)</span>
-              </p>
-            </Card>
-
-            <Card title="Valor a comprar por fornecedor" subtitle="Clique numa barra para filtrar a lista e extrair o pedido daquele fornecedor">
-              {porFornecedorGraf.length === 0 ? <Empty icon={<Truck size={24} />} title="Nada em alerta" /> : (
-                <div style={{ height: Math.max(180, porFornecedorGraf.length * 34) }} className="w-full">
-                  <ResponsiveContainer>
-                    <BarChart data={porFornecedorGraf} layout="vertical" margin={{ left: 4, right: 70, top: 4, bottom: 4 }} onClick={(e) => { const n = (e as { activePayload?: { payload: { completo: string } }[] })?.activePayload?.[0]?.payload.completo; if (n) setFornecedorSel((f) => (f === n ? '' : n)); }}>
-                      <CartesianGrid stroke="rgb(var(--c-line))" horizontal={false} />
-                      <XAxis type="number" tick={{ fontSize: 11, fill: 'rgb(var(--c-faint))' }} axisLine={false} tickLine={false} tickFormatter={(v) => brl(Number(v)).replace('R$', '').trim()} />
-                      <YAxis type="category" dataKey="nome" width={130} tick={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} axisLine={false} tickLine={false} />
-                      <Tooltip contentStyle={estiloTooltip} formatter={(v, _n, p) => [`${brl(Number(v))} · ${p.payload.itens} item(ns)${p.payload.zerados ? ` · ${p.payload.zerados} zerado(s)` : ''}`, p.payload.completo]} />
-                      <Bar dataKey="valor" radius={[0, 4, 4, 0]} barSize={14} minPointSize={3} cursor="pointer">
-                        {porFornecedorGraf.map((f) => <Cell key={f.completo} fill={fornecedorSel && fornecedorSel !== f.completo ? 'rgb(var(--c-line))' : 'rgb(var(--c-brand))'} />)}
-                        <LabelList dataKey="valor" position="right" formatter={(v: number) => brl(v)} style={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
-            </Card>
-
-            <Card title="Situação do catálogo" subtitle="Quantos produtos estão em cada faixa da régua">
-              <div className="flex items-center gap-4">
-                <div className="h-[180px] w-[180px] shrink-0">
-                  <ResponsiveContainer>
-                    <PieChart>
-                      <Pie data={situacaoGraf} dataKey="valor" nameKey="nome" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="rgb(var(--c-surface))" strokeWidth={2}>
-                        {situacaoGraf.map((x) => <Cell key={x.nome} fill={x.cor} />)}
-                      </Pie>
-                      <Tooltip contentStyle={estiloTooltip} formatter={(v, n) => [`${int(Number(v))} produto(s)`, String(n)]} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <ul className="space-y-2 text-[13px]">
-                  {situacaoGraf.map((x) => (
-                    <li key={x.nome} className="flex items-center gap-2">
-                      <span className="inline-block h-3 w-3 rounded-sm" style={{ background: x.cor }} />
-                      <span className="text-muted">{x.nome}</span>
-                      <b className="tnum">{int(x.valor)}</b>
-                      <span className="text-[11.5px] text-faint">({compras.resumo.produtos ? Math.round((x.valor / compras.resumo.produtos) * 100) : 0}%)</span>
-                    </li>
-                  ))}
-                </ul>
+          <div className="card grid gap-5 px-5 py-4 sm:grid-cols-2 xl:grid-cols-5">
+            {([
+              ['Itens para comprar', int(compras.resumo.alertaCompra), ''],
+              ['Zerados', int(compras.resumo.zerados), compras.resumo.zerados ? 'text-danger' : ''],
+              ['Valor estimado', brl(compras.resumo.valorAComprar), ''],
+              ['Fornecedores', int(compras.resumo.fornecedoresEnvolvidos), ''],
+              ['Sem estoque sugerido', int(compras.resumo.semMinimo), ''],
+            ] as const).map(([rotulo, valor, cor]) => (
+              <div key={rotulo}>
+                <p className="text-[13px] text-muted">{rotulo}</p>
+                <p className={cx('font-display text-[24px] font-bold tnum', cor)}>{valor}</p>
               </div>
-              {porCategoriaGraf.length > 0 && (
-                <div className="mt-4 border-t border-line pt-3">
-                  <p className="mb-1 text-[12px] font-semibold text-muted">Itens em alerta por categoria</p>
-                  <ul className="space-y-1.5">
-                    {porCategoriaGraf.map((c) => (
-                      <li key={c.completo} className="flex items-center gap-2 text-[12.5px]">
-                        <span className="w-[120px] truncate text-muted" title={c.completo}>{c.nome}</span>
-                        <span className="h-2 rounded-sm" style={{ width: `${Math.max(4, (c.alerta / Math.max(1, porCategoriaGraf[0].alerta)) * 100)}%`, maxWidth: 140, background: 'rgb(var(--c-danger))' }} />
-                        <b className="tnum">{c.alerta}</b><span className="text-[11px] text-faint">de {c.produtos}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </Card>
+            ))}
           </div>
 
           <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -383,6 +325,7 @@ export default function Relatorios() {
                 { key: 'c', header: 'Comprar', align: 'right', render: (r) => r.comprarParaRepor ? <b className="text-danger">{qty(r.comprarParaRepor)}</b> : '—' },
                 { key: 'v', header: 'Valor est.', align: 'right', render: (r) => r.comprarParaRepor ? brl(r.comprarParaRepor * r.custoMedio) : '—' },
                 { key: 'x', header: 'Saídas 90d', align: 'right', render: (r) => qty(r.saidas90) },
+                ...(podeMovimentar ? [{ key: 'ent', header: '', align: 'right' as const, render: (r: LinhaCompra) => r.comprarParaRepor ? <Link to={`/app/movimentacoes/entrada?produto=${encodeURIComponent(r.sku)}`} className="text-[14px] underline hover:text-brand">Dar entrada</Link> : null }] : []),
                 { key: 'cb', header: 'Cobertura', align: 'right', render: (r) => r.coberturaDias == null ? '—' : `${int(r.coberturaDias)} d` },
               ]}
             />
@@ -398,11 +341,95 @@ export default function Relatorios() {
           <Card
             title={`Carrinho de compra${itensCarrinho.length ? ` (${itensCarrinho.length})` : ''}`}
             subtitle="Junte os itens, acerte as quantidades e salve como lista."
-            action={<Link to="/app/compras" className="btn-ghost btn-sm">Ver listas</Link>}
-            className="xl:sticky xl:top-20"
+            action={<Link to="/app/compras/listas" className="btn-ghost btn-sm">Ver listas</Link>}
+            className="xl:sticky xl:top-2"
           >
             <CarrinhoCompra />
           </Card>
+          </div>
+
+          <div className="grid gap-6 xl:grid-cols-3">
+            <Card title="Mais urgentes" subtitle="Quanto do estoque sugerido ainda resta — menor é mais urgente" >
+              {urgentes.length === 0 ? <Empty icon={<TrendingUp size={24} />} title="Nada em alerta" /> : (
+                <div style={{ height: Math.max(180, urgentes.length * 30) }} className="w-full">
+                  <ResponsiveContainer>
+                    <BarChart data={urgentes} layout="vertical" margin={{ left: 4, right: 36, top: 4, bottom: 4 }}>
+                      <CartesianGrid stroke="rgb(var(--c-line))" horizontal={false} />
+                      <XAxis type="number" domain={[0, 50]} tick={{ fontSize: 11, fill: 'rgb(var(--c-faint))' }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v}%`} />
+                      <YAxis type="category" dataKey="nome" width={150} tick={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={estiloTooltip} formatter={(v, _n, p) => [`${v}% do sugerido · comprar ${qty(p.payload.comprar)} ${p.payload.unit}`, p.payload.completo]} />
+                      <Bar dataKey="restante" radius={[0, 4, 4, 0]} barSize={14} minPointSize={3}>
+                        {urgentes.map((u) => <Cell key={u.completo} fill={corUrgencia(u.urgencia)} />)}
+                        <LabelList dataKey="restante" position="right" formatter={(v: number) => `${v}%`} style={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+              <p className="mt-2 flex flex-wrap gap-3 text-[11.5px] text-faint">
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#B4231A' }} />zerado</span>
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#D2571B' }} />crítico (≤ 25%)</span>
+                <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: '#C98A00' }} />alerta (≤ 50%)</span>
+              </p>
+            </Card>
+
+            <Card title="Valor a comprar por fornecedor" subtitle="Clique numa barra para filtrar a lista e extrair o pedido daquele fornecedor">
+              {porFornecedorGraf.length === 0 ? <Empty icon={<Truck size={24} />} title="Nada em alerta" /> : (
+                <div style={{ height: Math.max(180, porFornecedorGraf.length * 34) }} className="w-full">
+                  <ResponsiveContainer>
+                    <BarChart data={porFornecedorGraf} layout="vertical" margin={{ left: 4, right: 70, top: 4, bottom: 4 }} onClick={(e) => { const n = (e as { activePayload?: { payload: { completo: string } }[] })?.activePayload?.[0]?.payload.completo; if (n) setFornecedorSel((f) => (f === n ? '' : n)); }}>
+                      <CartesianGrid stroke="rgb(var(--c-line))" horizontal={false} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: 'rgb(var(--c-faint))' }} axisLine={false} tickLine={false} tickFormatter={(v) => brl(Number(v)).replace('R$', '').trim()} />
+                      <YAxis type="category" dataKey="nome" width={130} tick={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} axisLine={false} tickLine={false} />
+                      <Tooltip contentStyle={estiloTooltip} formatter={(v, _n, p) => [`${brl(Number(v))} · ${p.payload.itens} item(ns)${p.payload.zerados ? ` · ${p.payload.zerados} zerado(s)` : ''}`, p.payload.completo]} />
+                      <Bar dataKey="valor" radius={[0, 4, 4, 0]} barSize={14} minPointSize={3} cursor="pointer">
+                        {porFornecedorGraf.map((f) => <Cell key={f.completo} fill={fornecedorSel && fornecedorSel !== f.completo ? '#D5DCEA' : '#3A4660'} />)}
+                        <LabelList dataKey="valor" position="right" formatter={(v: number) => brl(v)} style={{ fontSize: 11, fill: 'rgb(var(--c-muted))' }} />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </Card>
+
+            <Card title="Situação do catálogo" subtitle="Quantos produtos estão em cada faixa da régua">
+              <div className="flex items-center gap-4">
+                <div className="h-[180px] w-[180px] shrink-0">
+                  <ResponsiveContainer>
+                    <PieChart>
+                      <Pie data={situacaoGraf} dataKey="valor" nameKey="nome" innerRadius={52} outerRadius={82} paddingAngle={2} stroke="rgb(var(--c-surface))" strokeWidth={2}>
+                        {situacaoGraf.map((x) => <Cell key={x.nome} fill={x.cor} />)}
+                      </Pie>
+                      <Tooltip contentStyle={estiloTooltip} formatter={(v, n) => [`${int(Number(v))} produto(s)`, String(n)]} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <ul className="space-y-2 text-[13px]">
+                  {situacaoGraf.map((x) => (
+                    <li key={x.nome} className="flex items-center gap-2">
+                      <span className="inline-block h-3 w-3 rounded-sm" style={{ background: x.cor }} />
+                      <span className="text-muted">{x.nome}</span>
+                      <b className="tnum">{int(x.valor)}</b>
+                      <span className="text-[11.5px] text-faint">({compras.resumo.produtos ? Math.round((x.valor / compras.resumo.produtos) * 100) : 0}%)</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {porCategoriaGraf.length > 0 && (
+                <div className="mt-4 border-t border-line pt-3">
+                  <p className="mb-1 text-[12px] font-semibold text-muted">Itens em alerta por categoria</p>
+                  <ul className="space-y-1.5">
+                    {porCategoriaGraf.map((c) => (
+                      <li key={c.completo} className="flex items-center gap-2 text-[12.5px]">
+                        <span className="w-[120px] truncate text-muted" title={c.completo}>{c.nome}</span>
+                        <span className="h-2 rounded-sm" style={{ width: `${Math.max(4, (c.alerta / Math.max(1, porCategoriaGraf[0].alerta)) * 100)}%`, maxWidth: 140, background: 'rgb(var(--c-danger))' }} />
+                        <b className="tnum">{c.alerta}</b><span className="text-[11px] text-faint">de {c.produtos}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Card>
           </div>
         </>
       )}
@@ -419,7 +446,7 @@ export default function Relatorios() {
                          tickFormatter={(v) => brl(Number(v)).replace('R$', '').trim()} />
                   <Tooltip formatter={(v) => brl(Number(v))}
                            contentStyle={{ background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' }} />
-                  <Bar dataKey="valor" radius={[8, 8, 0, 0]} fill="rgb(var(--c-brand))" />
+                  <Bar dataKey="valor" radius={[4, 4, 0, 0]} maxBarSize={90} fill="#3A4660" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -453,7 +480,7 @@ export default function Relatorios() {
                          contentStyle={{ background: 'rgb(var(--c-raised))', border: '1px solid rgb(var(--c-line))', borderRadius: 12, fontSize: 13, color: 'rgb(var(--c-ink))' }} />
                 <Bar dataKey="valor" radius={[8, 8, 0, 0]}>
                   {abc.slice(0, 15).map((e, i) => (
-                    <Cell key={i} fill={e.classe === 'A' ? 'rgb(var(--c-brand))' : e.classe === 'B' ? 'rgb(var(--c-info))' : 'rgb(var(--c-faint))'} />
+                    <Cell key={i} fill={e.classe === 'A' ? '#3A4660' : e.classe === 'B' ? '#8A94A8' : '#C5CCDA'} />
                   ))}
                 </Bar>
               </BarChart>

@@ -32,7 +32,7 @@ export const NAV_GESTAO: ItemNav[] = [
   { to: '/app/produtos', label: 'Produtos', icon: Package, caps: ['GERENCIAR_CADASTROS', 'EDITAR_PRODUTOS', 'MOVIMENTAR_ESTOQUE', 'GERENCIAR_PROPOSTAS'] },
   { to: '/app/depositos', label: 'Depósitos', icon: Warehouse, caps: ['MOVIMENTAR_ESTOQUE', 'GERENCIAR_INVENTARIO', 'VER_RELATORIO_COMPLETO'] },
   { to: '/app/inventario', label: 'Inventário', icon: ClipboardCheck, caps: ['GERENCIAR_INVENTARIO'] },
-  { to: '/app/relatorios', label: 'Relatórios', icon: TrendingUp, caps: ['VER_RELATORIO_COMPLETO', 'VER_ALERTAS'] },
+  { to: '/app/relatorios', label: 'Relatórios', icon: TrendingUp, caps: ['VER_RELATORIO_COMPLETO'] },
   { to: '/app/cartoes', label: 'Cartões', icon: CreditCard, caps: ['GERENCIAR_CARTOES'] },
   { to: '/app/integracoes', label: 'Configurações', icon: PlugZap, caps: ['GERENCIAR_REGRAS_ALERTA'] },
   { to: '/app/equipe', label: 'Equipe', icon: Users, caps: ['GERENCIAR_EQUIPE'] },

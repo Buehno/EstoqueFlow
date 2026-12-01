@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { NavLink, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeftRight, ArrowUpRight, Check, PackageMinus, PackagePlus, SlidersHorizontal } from 'lucide-react';
 import { api, ApiError, type Warehouse } from '../lib/api';
 import { Badge, brl, Card, cx, Field, Input, qty, Select, Spinner, useToast } from '../lib/ui';
@@ -30,6 +30,14 @@ const META: Record<Tipo, { title: string; desc: string; icon: typeof PackagePlus
   },
 };
 
+/** A dica que antes ficava na caixa "Como funciona", agora junto do botão. */
+const AJUDA: Record<Tipo, string> = {
+  entrada: 'O custo médio do depósito é recalculado a cada entrada.',
+  saida: 'Saldo negativo é bloqueado. Para venda de balcão use a Saída Balcão, não a saída manual.',
+  transferencia: 'A baixa na origem e a entrada no destino acontecem juntas; se faltar saldo na origem, nada é gravado.',
+  ajuste: 'Para contagem completa, prefira o Inventário. Todo ajuste fica no histórico.',
+};
+
 export default function Movimentar() {
   const { tipo = 'entrada' } = useParams<{ tipo: Tipo }>();
   const t = (['entrada', 'saida', 'transferencia', 'ajuste'].includes(tipo) ? tipo : 'entrada') as Tipo;
@@ -46,9 +54,20 @@ export default function Movimentar() {
     api.get<Warehouse[]>('/warehouses').then((w) => setWarehouses(w.filter((x) => x.active)));
   }, []);
 
+  // Documento e observações ficam em "Mais detalhes": quase nunca são usados no dia a dia.
+  const [detalhes, setDetalhes] = useState(false);
+  const [params] = useSearchParams();
+  const produtoDaUrl = params.get('produto');
+
   useEffect(() => {
     setProduct(null);
-  }, [t]);
+    // Vindo de Compras ("Dar entrada"): já abre com o produto escolhido.
+    if (produtoDaUrl) {
+      api.get<{ items: ProdutoBusca[] }>(`/products/search?q=${encodeURIComponent(produtoDaUrl)}&take=1`)
+        .then((r) => { if (r.items[0]) setProduct(r.items[0]); })
+        .catch(() => {});
+    }
+  }, [t, produtoDaUrl]);
 
   const padrao = useMemo(() => warehouses.find((w) => w.isDefault) ?? warehouses[0], [warehouses]);
   // Barra × metro: o lançamento pode ser em peças inteiras, metros ou centímetros.
@@ -109,26 +128,33 @@ export default function Movimentar() {
 
   return (
     <div className="space-y-6">
-      <header className="flex items-start gap-3.5">
-        <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-line bg-surface ${meta.tone}`}>
-          <Icon size={22} />
-        </span>
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold tracking-tight">{meta.title}</h1>
-          <p className="mt-1 max-w-2xl text-[14px] leading-relaxed text-muted">{meta.desc}</p>
+          <h1 className="text-[30px] font-bold">{meta.title}</h1>
+          <p className="mt-1 max-w-2xl text-muted">{meta.desc}</p>
         </div>
+        {t !== 'ajuste' && (
+          <nav aria-label="Tipo de movimento" className="inline-flex gap-1 rounded-xl bg-[#E2E6EC] p-1">
+            {([['entrada', 'Entrada'], ['saida', 'Saída'], ['transferencia', 'Transferência']] as const).map(([k, rotulo]) => (
+              <NavLink key={k} to={`/app/movimentacoes/${k}`}
+                className={({ isActive }) => cx('flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold', isActive ? 'bg-surface text-ink' : 'text-muted hover:text-ink')}>
+                {rotulo}
+              </NavLink>
+            ))}
+          </nav>
+        )}
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Card id={`form-${t}`}>
           <div className="space-y-5">
             <div>
-              <span className="label">1 · Encontre o produto</span>
+              <h2 className="mb-2 text-[18px] font-bold">1. Encontre o produto</h2>
               <ProductSearch onSelect={setProduct} limparAoEscolher={false} />
             </div>
 
             {product && (
-              <div className="animate-fade-up rounded-xl border border-brand/35 bg-brand/8 p-4">
+              <div className="rounded-xl border border-ink bg-bg p-4">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-[15px] font-semibold">{product.name}</p>
@@ -157,7 +183,7 @@ export default function Movimentar() {
             )}
 
             <form onSubmit={enviar} className="space-y-4 border-t border-line pt-5">
-              <span className="label">2 · Preencha o movimento</span>
+              <h2 className="text-[18px] font-bold">2. Preencha o movimento</h2>
 
               {t === 'transferencia' ? (
                 <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
@@ -188,7 +214,7 @@ export default function Movimentar() {
                     <div className="mt-1 inline-flex overflow-hidden rounded-lg border border-line" role="group" aria-label="Unidade do lançamento">
                       {([['PECAS', `${nomePeca}s inteiras`], ['M', 'metros'], ['CM', 'centímetros']] as const).map(([k, label]) => (
                         <button key={k} type="button" onClick={() => setUnidadeLanc(k)} aria-pressed={unidadeLanc === k}
-                          className={cx('px-3 py-1.5 text-[13px]', unidadeLanc === k ? 'bg-brand/12 font-semibold text-brand' : 'text-muted hover:text-ink')}>
+                          className={cx('min-h-[40px] px-3.5 text-[14px] font-semibold', unidadeLanc === k ? 'bg-ink text-surface' : 'text-muted hover:text-ink')}>
                           {label}
                         </button>
                       ))}
@@ -224,13 +250,20 @@ export default function Movimentar() {
                 )}
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Motivo / natureza"><Input name="reason" placeholder={t === 'saida' ? 'Consumo interno, perda, devolução…' : 'Compra, produção, acerto…'} /></Field>
-                <Field label="Documento" hint="NF, pedido, OS"><Input name="document" placeholder="NF 12345" /></Field>
+              <Field label="Motivo / natureza"><Input name="reason" placeholder={t === 'saida' ? 'Consumo interno, perda, devolução…' : 'Compra, produção, acerto…'} /></Field>
+
+              <div>
+                <button type="button" onClick={() => setDetalhes((d) => !d)} aria-expanded={detalhes} className="min-h-[44px] text-[14px] underline hover:text-brand">
+                  {detalhes ? 'Menos detalhes' : 'Mais detalhes (documento e observações)'}
+                </button>
+                {/* Fica montado mesmo fechado para o que foi digitado não se perder ao recolher. */}
+                <div className={cx('mt-2 grid gap-4 sm:grid-cols-2', !detalhes && 'hidden')}>
+                  <Field label="Documento" hint="NF, pedido, OS"><Input name="document" placeholder="NF 12345" /></Field>
+                  <Field label="Observações"><Input name="notes" placeholder="Opcional" /></Field>
+                </div>
               </div>
 
-              <Field label="Observações"><Input name="notes" placeholder="Opcional" /></Field>
-
+              <p className="text-[13px] text-muted">{AJUDA[t]}</p>
               <button type="submit" disabled={busy || !product} className="btn-primary w-full gap-2">
                 {busy ? 'Registrando…' : <><Check size={17} /> {meta.cta}</>}
               </button>
@@ -239,38 +272,9 @@ export default function Movimentar() {
         </Card>
 
         <aside className="space-y-4">
-          <Card title="Como funciona">
-            <ul className="space-y-3 text-[13.5px] leading-relaxed text-muted">
-              {t === 'transferencia' ? (
-                <>
-                  <li>• A baixa na origem e a entrada no destino ocorrem numa transação única.</li>
-                  <li>• O custo médio da origem viaja com a mercadoria, sem distorcer o CMV do destino.</li>
-                  <li>• Se faltar saldo na origem, nada é gravado.</li>
-                </>
-              ) : t === 'entrada' ? (
-                <>
-                  <li>• O custo médio ponderado do depósito é recalculado a cada entrada.</li>
-                  <li>• O movimento fica registrado com usuário, data e documento.</li>
-                  <li>• A planilha espelho é atualizada em seguida, automaticamente.</li>
-                </>
-              ) : t === 'saida' ? (
-                <>
-                  <li>• Saldo negativo é bloqueado: o sistema avisa antes de gravar.</li>
-                  <li>• Informe sempre o motivo — é o que dá sentido ao relatório de perdas.</li>
-                  <li>• Para venda de balcão use o PDV, não a saída manual.</li>
-                </>
-              ) : (
-                <>
-                  <li>• Use o ajuste apenas para acertos pontuais.</li>
-                  <li>• Para contagem completa, prefira o módulo de Inventário.</li>
-                  <li>• Todo ajuste vira um movimento rastreável no histórico.</li>
-                </>
-              )}
-            </ul>
-          </Card>
-
-          {ultimos.length > 0 && (
+          {(
             <Card title="Registrados agora">
+              {ultimos.length === 0 && <p className="text-[14px] text-muted">Nada registrado nesta sessão ainda.</p>}
               <ul className="space-y-2">
                 {ultimos.map((u) => (
                   <li key={u.id} className="flex items-center gap-2.5 rounded-lg bg-raised px-3 py-2.5">

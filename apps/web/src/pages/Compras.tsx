@@ -46,22 +46,24 @@ export default function Compras() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-[26px] font-bold tracking-tight">Compras</h1>
-          <p className="mt-1 text-[14px] text-muted">
-            Listas montadas a partir do alerta de compra. {ps.PEDIDA.listas > 0 && <>Aguardando chegar: <b className="tnum">{brl(ps.PEDIDA.valor)}</b> em {ps.PEDIDA.listas} pedido(s).</>}
+          <h1 className="text-[30px] font-bold">Compras</h1>
+          <p className="mt-1 text-muted">
+            Listas salvas a partir da lista de compra, do pedido até a mercadoria chegar. {ps.PEDIDA.listas > 0 && <>Aguardando chegar: <b className="tnum">{brl(ps.PEDIDA.valor)}</b> em {ps.PEDIDA.listas} pedido(s).</>}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/app/relatorios" className="btn-ghost btn-sm">Alerta de compra</Link>
-          <button onClick={() => setNova(true)} className="btn-primary btn-sm gap-2">
-            <Plus size={15} /> Nova lista{carrinho.length ? ` (${carrinho.length} no carrinho)` : ''}
-          </button>
-        </div>
+        <button onClick={() => setNova(true)} className="btn-primary gap-2">
+          <Plus size={16} /> Nova lista{carrinho.length ? ` (${carrinho.length} no carrinho)` : ''}
+        </button>
       </header>
+
+      <div role="tablist" aria-label="Compras" className="inline-flex flex-wrap gap-1 rounded-xl bg-[#E2E6EC] p-1">
+        <Link role="tab" aria-selected="false" to="/app/compras" className="flex min-h-[40px] items-center rounded-[9px] px-3.5 text-[14px] font-semibold text-muted hover:text-ink">Lista de compra</Link>
+        <span role="tab" aria-selected="true" className="flex min-h-[40px] items-center rounded-[9px] bg-surface px-3.5 text-[14px] font-semibold">Listas salvas e pedidos</span>
+      </div>
 
       <div className="flex flex-wrap gap-1.5">
         {chips.map((c) => (
-          <button key={c.k} onClick={() => setFiltro(c.k)} aria-pressed={filtro === c.k} className={cx('chip', filtro === c.k ? 'bg-brand/15 text-brand' : 'bg-line/60 text-muted')}>{c.label}</button>
+          <button key={c.k} onClick={() => setFiltro(c.k)} aria-pressed={filtro === c.k} className={cx('chip min-h-[32px]', filtro === c.k ? 'bg-ink text-surface' : 'bg-line/60 text-muted')}>{c.label}</button>
         ))}
       </div>
 
@@ -70,7 +72,7 @@ export default function Compras() {
           <Empty
             icon={<ShoppingBasket size={24} />}
             title={filtro === 'PENDENTES' ? 'Nenhuma compra pendente' : 'Nenhuma lista aqui'}
-            body="Monte uma lista pelo alerta de compra (Relatórios) ou pelo botão Nova lista."
+            body="Monte uma lista pela aba Lista de compra ou pelo botão Nova lista."
           />
         ) : (
           <div className="-mx-5 overflow-x-auto">
